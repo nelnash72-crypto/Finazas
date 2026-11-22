@@ -450,3 +450,18 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 
 .fin-label{font-size:12.5px; font-weight:700; color:var(--text-soft);}
 #country-selector.fin-top{margin-top:-10px;}
+
+/* tarjetas plegables */
+.fold-label{display:flex; align-items:baseline; gap:8px; flex:1 1 auto; min-width:0; flex-wrap:wrap; cursor:pointer; user-select:none; -webkit-tap-highlight-color:transparent;}
+.fold-text{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap;}
+.fold-caret{display:inline-block; width:14px; color:var(--text-faint); font-size:13px; flex-shrink:0;}
+.fold-card.folded{padding-top:14px; padding-bottom:14px;}
+.fold-card.folded > .section-title:first-child{margin-bottom:0;}
+.fold-card.folded > :not(.section-title:first-child){display:none !important;}
+.fold-all{display:flex; justify-content:flex-end; gap:14px; margin:-6px 0 10px;}
+.fold-all-btn{background:none; border:none; color:var(--text-soft); font-size:12.5px; text-decoration:underline dotted; padding:2px 0; cursor:pointer;}
+
+/* selectores del Resumen más compactos */
+.sel-wrap{display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:0 0 6px;}
+.sel-wrap .fin-row{margin:0;}
+.fin-info{font-size:12.5px; color:var(--text-soft); margin:0 0 16px;}

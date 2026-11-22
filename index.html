@@ -49,8 +49,8 @@
         <div class="page-eyebrow">Vista general</div>
         <div class="page-title">Resumen</div>
       </div>
-      <div class="fin-row fin-top" id="fin-selector"></div>
-      <div class="fin-row fin-top" id="country-selector" style="display:none;"></div>
+      <div class="sel-wrap"><div class="fin-row" id="fin-selector"></div><div class="fin-row" id="country-selector" style="display:none;"></div></div>
+      <div class="fin-info" id="fin-info" style="display:none;"></div>
 
       <div id="shortcuts-row" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:20px;"></div>
 
@@ -342,6 +342,7 @@
       </div>
 
       <div class="card">
+        <div class="section-title">General <span class="muted">Moneda, país, mes financiero y tema</span></div>
         <div class="settings-row">
           <div><div class="settings-label">Moneda base</div><div class="settings-desc">La usada para el saldo total y los presupuestos</div></div>
           <select id="base-currency-select"></select>
@@ -349,6 +350,10 @@
         <div class="settings-row">
           <div><div class="settings-label">País donde resides</div><div class="settings-desc">Se propone al crear cuentas y se usa para asignarlo a las que no tienen país</div></div>
           <input type="text" id="default-country-input" placeholder="Ej. España" style="max-width:160px;">
+        </div>
+        <div class="settings-row">
+          <div><div class="settings-label">Mes financiero: empieza el día</div><div class="settings-desc">Del día elegido al día anterior del mes siguiente (ej. 12 → 11). Se activa con “Mes financiero” en el Resumen</div></div>
+          <input type="number" id="fin-start-day" min="1" max="28" step="1" inputmode="numeric" style="max-width:80px;">
         </div>
         <div class="settings-row">
           <div><div class="settings-label">Modo oscuro</div><div class="settings-desc">Tonos oscuros para usar de noche</div></div>
@@ -386,6 +391,7 @@
       </div>
 
       <div class="card">
+        <div class="section-title">Copia de seguridad y datos <span class="muted">Exportar, importar y borrar</span></div>
         <div class="settings-row">
           <div><div class="settings-label">Exportar datos (copia de seguridad)</div><div class="settings-desc" id="last-backup-desc">Descarga un JSON con todo, para restaurar más tarde</div></div>
           <button class="btn-secondary" id="export-btn">Exportar</button>

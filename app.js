@@ -1286,6 +1286,7 @@ function renderResumenBlocksContainer(){
     }
     return html;
   }).join('');
+  foldResumenBlocks(container);
 }
 async function saveResumenLayout(layout){
   state.resumenLayout = layout;
@@ -1370,9 +1371,9 @@ function cycleActionsHtml(r){
 /* Selector "Mes / Mes financiero": justo bajo el título del Resumen, siempre visible */
 function renderCountryRow(){
   const row = document.getElementById('country-selector');
-  if(!row) return;
+  if(!row) return '';
   const {countries, hasNone} = countryOptions();
-  if(countries.length + (hasNone?1:0) < 2){ row.style.display = 'none'; row.innerHTML = ''; return; }
+  if(countries.length + (hasNone?1:0) < 2){ row.style.display = 'none'; row.innerHTML = ''; return ''; }
   row.style.display = '';
   const f = activeCountryFilter();
   const chip = (val, label)=>`<button type="button" class="pm-btn ${f===val?'active':''}" data-country="${escapeHtml(val)}">${escapeHtml(label)}</button>`;
@@ -1383,34 +1384,37 @@ function renderCountryRow(){
       const range = periodRange(state.resumenPeriod);
       const tx = txInRange(countryTx(state.transactions), range.start, range.end);
       const t = cashflowTotals(tx.map(x=>({amount:x.amount, currency:(getAccount(x.accountId)||{}).currency||state.baseCurrency, kind:x.kind})), cur);
-      extra = `<span class="fin-range">En ${cur}: gastos ${fmtMoney(t.exp, cur)} · ingresos ${fmtMoney(t.inc, cur)}</span>`;
+      extra = `En ${cur}: gastos ${fmtMoney(t.exp, cur)} · ingresos ${fmtMoney(t.inc, cur)}`;
     }
   }
-  row.innerHTML = `<span class="fin-label">País</span><div class="period-modes">${chip('', 'Todos')}${countries.map(c=>chip(countryKey(c), c)).join('')}${hasNone?chip(COUNTRY_NONE, 'Sin país'):''}</div>${extra}`;
+  row.innerHTML = `<div class="period-modes">${chip('', 'Todos')}${countries.map(c=>chip(countryKey(c), c)).join('')}${hasNone?chip(COUNTRY_NONE, 'Sin país'):''}</div>`;
   row.querySelectorAll('[data-country]').forEach(b=> b.addEventListener('click', async ()=>{
     await setCountryFilter(b.dataset.country);
     renderAll();
   }));
+  return extra;
 }
 function renderFinMonthRow(){
-  renderCountryRow();
+  const countryExtra = renderCountryRow();
   const row = document.getElementById('fin-selector');
   if(!row) return;
   const fin = !!state.useFinMonth;
   const r = currentMonthRange();
   const f = x=>new Date(x+'T00:00:00').toLocaleDateString('es-ES',{day:'2-digit',month:'short'});
-  row.innerHTML = `<div class="period-modes"><button type="button" class="pm-btn ${!fin?'active':''}" data-fin="month">Mes</button><button type="button" class="pm-btn ${fin?'active':''}" data-fin="fmonth">Mes financiero</button></div>`
-    + (fin ? `<span class="fin-range">${f(r.start)} – ${f(r.end)}</span><label class="fin-day">Empieza el día <input type="number" id="fin-start-day" min="1" max="28" step="1" value="${clampFinDay(state.finStartDay)}" inputmode="numeric"></label>` : '');
+  row.innerHTML = `<div class="period-modes"><button type="button" class="pm-btn ${!fin?'active':''}" data-fin="month">Mes</button><button type="button" class="pm-btn ${fin?'active':''}" data-fin="fmonth">Mes financiero</button></div>`;
   row.querySelectorAll('[data-fin]').forEach(b=> b.addEventListener('click', async ()=>{
     await setUseFinMonth(b.dataset.fin==='fmonth');
     renderAll();
   }));
-  const di = row.querySelector('#fin-start-day');
-  if(di) di.addEventListener('change', async ()=>{
-    state.finStartDay = clampFinDay(di.value);
-    await idb.put('settings', {key:'finStartDay', value:state.finStartDay});
-    renderAll();
-  });
+  // fechas del mes financiero (y equivalente en la moneda del país): línea pequeña, debajo de los selectores
+  const info = document.getElementById('fin-info');
+  if(info){
+    const parts = [];
+    if(fin) parts.push(`Mes financiero: ${f(r.start)} – ${f(r.end)}`);
+    if(countryExtra) parts.push(countryExtra);
+    info.textContent = parts.join(' · ');
+    info.style.display = parts.length ? '' : 'none';
+  }
 }
 /* Reparto del ingreso: prioritarios (fijos: recurrentes y cuotas) / variables / lo que sobra */
 function isFixedTx(t){ return t.source==='recurring' || t.source==='installment'; }
@@ -2444,6 +2448,7 @@ function goToBudgetEdit(categoryId){
   document.querySelectorAll('.nav-btn[data-view="presupuestos"]')[0].click();
   const input = document.querySelector(`[data-budget-value="${categoryId}"]`);
   if(!input) return;
+  ensureCardOpen(input);
   input.scrollIntoView({behavior:'smooth', block:'center'});
   input.focus();
   input.select();
@@ -4556,6 +4561,7 @@ function renderAjustes(){
   sel.innerHTML = CURRENCIES.map(c=>`<option value="${c}">${c} — ${CURRENCY_META[c].name}</option>`).join('');
   sel.value = state.baseCurrency;
   const acIn = document.getElementById('acc-country'); if(acIn && !accCountryPrefilled){ accCountryPrefilled = true; if(!acIn.value) acIn.value = state.defaultCountry; }
+  const fdIn = document.getElementById('fin-start-day'); if(fdIn && document.activeElement!==fdIn) fdIn.value = clampFinDay(state.finStartDay);
   const dcIn = document.getElementById('default-country-input'); if(dcIn && document.activeElement!==dcIn) dcIn.value = state.defaultCountry;
   document.getElementById('dark-mode-toggle').checked = !!state.darkMode;
   document.getElementById('text-scale-select').value = String(state.textScale);
@@ -4617,6 +4623,79 @@ function pushOverlayState(){
   history.pushState({view: currentView, overlay:true}, '');
 }
 
+/* ===== Tarjetas plegables (Resumen, Presupuestos, Más y Ajustes): solo se ven los títulos; tocar uno lo despliega en su sitio ===== */
+const FOLD_KEY = 'libro_fold_open';
+function foldLoad(){ try{ const a = JSON.parse(localStorage.getItem(FOLD_KEY)||'[]'); return new Set(Array.isArray(a)?a:[]); }catch(e){ return new Set(); } }
+function foldSave(set){ try{ localStorage.setItem(FOLD_KEY, JSON.stringify([...set])); }catch(e){} }
+function foldTitleOf(card){ return card.dataset.foldKey || ''; }
+function openFoldCard(card, open, noSave){
+  card.classList.toggle('folded', !open);
+  const head = card.querySelector(':scope > .section-title .fold-label');
+  if(head){ head.setAttribute('aria-expanded', open ? 'true' : 'false'); const c = head.querySelector('.fold-caret'); if(c) c.textContent = open ? '▾' : '▸'; }
+  if(!noSave){
+    const set = foldLoad(); const k = foldTitleOf(card); if(open) set.add(k); else set.delete(k); foldSave(set);
+    if(open && card.dataset.foldRerender) renderResumen();   // los gráficos se dibujan con el ancho real al abrir
+  }
+  if(open && card.id==='report-card' && typeof renderReport==='function') renderReport();
+}
+function ensureCardOpen(el){
+  const card = el && el.closest ? el.closest('.fold-card') : null;
+  if(card && card.classList.contains('folded')) openFoldCard(card, true);
+}
+function foldifyCards(container, prefix, rerender){
+  const saved = foldLoad();
+  const cards = [...container.children].filter(c=> c.classList.contains('card') && c.firstElementChild && c.firstElementChild.classList.contains('section-title'));
+  cards.forEach(card=>{
+    const title = card.firstElementChild;
+    const label = document.createElement('span');
+    label.className = 'fold-label'; label.setAttribute('role','button'); label.tabIndex = 0;
+    const caret = document.createElement('span'); caret.className = 'fold-caret'; caret.textContent = '▸';
+    label.appendChild(caret);
+    const text = document.createElement('span'); text.className = 'fold-text';
+    [...title.childNodes].forEach(n=>{
+      const interactive = n.nodeType===1 && (n.matches('button, select, input, label, a') || n.querySelector('button, select, input'));
+      if(!interactive) text.appendChild(n);
+    });
+    label.appendChild(text);
+    title.insertBefore(label, title.firstChild);
+    card.classList.add('fold-card');
+    card.dataset.foldKey = (prefix ? prefix+'|' : '') + text.textContent.replace(/\s+/g,' ').trim();
+    if(rerender) card.dataset.foldRerender = '1';
+    const toggle = ()=> openFoldCard(card, card.classList.contains('folded'));
+    label.addEventListener('click', toggle);
+    label.addEventListener('keydown', e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); toggle(); } });
+  });
+  cards.forEach(card=> openFoldCard(card, saved.has(foldTitleOf(card)), true));
+  return cards;
+}
+function addFoldAllBar(container, getCards, before){
+  if(container.querySelector(':scope > .fold-all') || (container.previousElementSibling && container.previousElementSibling.classList && container.previousElementSibling.classList.contains('fold-all') && container.id==='resumen-blocks')) return;
+  const bar = document.createElement('div'); bar.className = 'fold-all';
+  bar.innerHTML = '<button type="button" class="fold-all-btn" data-fold-all="open">Abrir todo</button><button type="button" class="fold-all-btn" data-fold-all="close">Cerrar todo</button>';
+  if(container.id==='resumen-blocks') container.parentNode.insertBefore(bar, container); else container.insertBefore(bar, before);
+  bar.addEventListener('click', e=>{
+    const b = e.target.closest('[data-fold-all]'); if(!b) return;
+    const open = b.dataset.foldAll==='open';
+    const cards = getCards();
+    cards.forEach(c=> openFoldCard(c, open, true));
+    const set = foldLoad();
+    cards.forEach(c=>{ if(open) set.add(foldTitleOf(c)); else set.delete(foldTitleOf(c)); });
+    foldSave(set);
+    if(container.id==='resumen-blocks') renderResumen();
+  });
+}
+function setupFoldCards(){
+  [['view-presupuestos',''],['view-mas',''],['view-ajustes','ajustes']].forEach(([viewId, prefix])=>{
+    const view = document.getElementById(viewId); if(!view) return;
+    const cards = foldifyCards(view, prefix, false);
+    if(cards.length) addFoldAllBar(view, ()=>[...view.querySelectorAll(':scope > .fold-card')], cards[0]);
+  });
+}
+/* Resumen: los bloques se reconstruyen en cada dibujado, así que se vuelven a plegar aquí. El primero (Saldo total) queda siempre abierto. */
+function foldResumenBlocks(container){
+  const cards = foldifyCards(container, 'resumen', true);
+  if(cards.length) addFoldAllBar(container, ()=>[...container.querySelectorAll(':scope > .fold-card')]);
+}
 function setupNav(){
   history.replaceState({view:'resumen'}, '');
 
@@ -5491,6 +5570,13 @@ function setupAjustes(){
     toast('Moneda base actualizada');
   });
 
+  document.getElementById('fin-start-day').addEventListener('change', async (e)=>{
+    state.finStartDay = clampFinDay(e.target.value);
+    e.target.value = state.finStartDay;
+    await idb.put('settings', {key:'finStartDay', value:state.finStartDay});
+    renderAll();
+    toast('Mes financiero: empieza el día ' + state.finStartDay);
+  });
   document.getElementById('default-country-input').addEventListener('change', async (e)=>{
     state.defaultCountry = e.target.value.trim();
     await idb.put('settings', {key:'defaultCountry', value:state.defaultCountry});
@@ -5945,6 +6031,7 @@ function showFatalError(err){
 
 async function init(){
   setupNav();
+  setupFoldCards();
   try{
     await openDB();
     await seedIfEmpty();
