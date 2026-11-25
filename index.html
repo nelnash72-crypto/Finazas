@@ -23,7 +23,7 @@
     <button class="nav-btn" data-view="resumen"><span class="dot"></span>Resumen</button>
     <button class="nav-btn" data-view="movimientos"><span class="dot"></span>Movimientos</button>
     <button class="nav-btn" data-view="cuentas"><span class="dot"></span>Cuentas</button>
-    <button class="nav-btn" data-view="presupuestos"><span class="dot"></span>Presupuestos</button>
+    <button class="nav-btn" data-view="presupuestos"><span class="dot"></span>Análisis</button>
     <button class="nav-btn" data-view="mas"><span class="dot"></span>Más</button>
     <button class="nav-btn" data-view="ajustes"><span class="dot"></span>Ajustes</button>
   </div>
@@ -34,7 +34,7 @@
     <button class="nav-btn active" data-view="resumen"><span class="dot"></span>Resumen</button>
     <button class="nav-btn" data-view="movimientos"><span class="dot"></span>Movimientos</button>
     <button class="nav-btn" data-view="cuentas"><span class="dot"></span>Cuentas</button>
-    <button class="nav-btn" data-view="presupuestos"><span class="dot"></span>Presupuestos</button>
+    <button class="nav-btn" data-view="presupuestos"><span class="dot"></span>Análisis</button>
     <button class="nav-btn" data-view="mas"><span class="dot"></span>Más</button>
     <button class="nav-btn" data-view="ajustes"><span class="dot"></span>Ajustes</button>
     <div class="nav-spacer"></div>
@@ -219,8 +219,8 @@
     <!-- PRESUPUESTOS -->
     <section class="view" id="view-presupuestos">
       <div class="page-head">
-        <div class="page-eyebrow">Planificación</div>
-        <div class="page-title">Presupuestos y categorías</div>
+        <div class="page-eyebrow">Cómo voy</div>
+        <div class="page-title">Análisis</div>
       </div>
 
       <div class="card">
@@ -237,6 +237,43 @@
         <div class="card-cash-line" id="presupuestos-card-cash" style="display:none; margin-bottom:12px;"></div>
         <div class="stat-sub" id="presupuestos-country-note" style="display:none; margin-bottom:10px;"></div>
         <div id="presupuestos-progress"></div>
+      </div>
+
+      <div class="card">
+      <div class="section-title">Patrimonio neto <span class="muted">Incluye cuentas ocultas</span></div>
+      <div class="balance-num" id="networth-total" style="font-size:26px; margin-bottom:4px;">€0,00</div>
+      <div class="stat-sub" id="networth-note" style="display:none; margin-bottom:6px;"></div>
+      <div class="trend-head" id="nw-head"></div>
+      <svg class="balance-trend nw-chart" id="nw-chart" viewBox="0 0 300 130"></svg>
+      <div class="trend-info" id="nw-info"></div>
+      <div class="date-chip-row trend-chips" id="nw-chips"></div>
+      <div class="nw-legend" id="nw-legend"></div>
+      <div id="networth-breakdown" style="margin-top:14px;"></div>
+      <div class="split-row" id="nw-extras-row" style="display:none; margin-top:14px;"><div><div class="settings-label" style="font-size:13.5px;">Incluir cuotas y deudas pendientes</div><div class="settings-desc" style="margin-top:2px;">Suma lo que debes y resta lo que aún pagarás</div></div><label class="switch"><input type="checkbox" id="nw-extras-toggle"><span class="switch-slider"></span></label></div>
+    </div>
+
+      <div class="card">
+      <div class="section-title">Ingresos y gastos por mes</div>
+      <div class="trend-head" id="bars-head"></div>
+      <svg class="balance-trend bars-chart" id="bars-chart" viewBox="0 0 300 130"></svg>
+      <div class="trend-info" id="bars-info"></div>
+      <div class="date-chip-row trend-chips" id="bars-chips"></div>
+      <div class="nw-legend" id="bars-legend"></div>
+    </div>
+
+      <div class="card" id="report-card">
+        <div class="section-title">Informe <span class="muted">Tendencias por periodo y categoría</span></div>
+        <div class="stat-sub" id="rp-country-note" style="display:none; margin-bottom:8px;"></div>
+        <div class="date-chip-row" id="rp-chips" style="margin:0 0 10px;"></div>
+        <div class="date-chip-row" id="rp-type" style="margin:0 0 14px;"></div>
+        <div class="grid-3" id="rp-totals" style="margin-bottom:14px;"></div>
+        <div class="stat-sub" id="rp-sub"></div>
+        <div class="trend-head" id="rp-head"></div>
+        <svg class="rp-chart" id="rp-chart" viewBox="0 0 320 150"></svg>
+        <div class="stat-sub" id="rp-trend" style="margin-bottom:16px;"></div>
+        <div class="section-title" style="font-size:15px;">Por categoría <span class="muted">Toca una para ver solo su tendencia</span></div>
+        <div id="rp-cats"></div>
+        <div style="margin-top:14px;"><button type="button" class="btn-secondary btn-sm" id="rp-print">Imprimir / guardar PDF</button></div>
       </div>
 
       <div class="card">
@@ -286,21 +323,6 @@
       <div class="page-head">
         <div class="page-eyebrow">Extra</div>
         <div class="page-title">Más</div>
-      </div>
-
-      <div class="card" id="report-card">
-        <div class="section-title">Informe <span class="muted">Tendencias por periodo y categoría</span></div>
-        <div class="stat-sub" id="rp-country-note" style="display:none; margin-bottom:8px;"></div>
-        <div class="date-chip-row" id="rp-chips" style="margin:0 0 10px;"></div>
-        <div class="date-chip-row" id="rp-type" style="margin:0 0 14px;"></div>
-        <div class="grid-3" id="rp-totals" style="margin-bottom:14px;"></div>
-        <div class="stat-sub" id="rp-sub"></div>
-        <div class="trend-head" id="rp-head"></div>
-        <svg class="rp-chart" id="rp-chart" viewBox="0 0 320 150"></svg>
-        <div class="stat-sub" id="rp-trend" style="margin-bottom:16px;"></div>
-        <div class="section-title" style="font-size:15px;">Por categoría <span class="muted">Toca una para ver solo su tendencia</span></div>
-        <div id="rp-cats"></div>
-        <div style="margin-top:14px;"><button type="button" class="btn-secondary btn-sm" id="rp-print">Imprimir / guardar PDF</button></div>
       </div>
 
       <div class="card">

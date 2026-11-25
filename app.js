@@ -286,6 +286,19 @@ async function loadAll(){
   syncFinModes();
   const resumenLayoutSetting = settings.find(s=>s.key==='resumenLayout');
   state.resumenLayout = resumenLayoutSetting ? resumenLayoutSetting.value : defaultResumenLayout();
+  if(!settings.find(s=>s.key==='resumenLayoutV42')){
+    // v42: orden nuevo del Resumen (una sola vez), conservando lo que Nash tenga oculto
+    const hidden = new Set((state.resumenLayout||[]).filter(x=>x.visible===false).map(x=>x.id));
+    state.resumenLayout = RESUMEN_BLOCKS_META.map(b=>({id:b.id, visible:!hidden.has(b.id)}));
+    await idb.put('settings', {key:'resumenLayout', value: state.resumenLayout});
+    await idb.put('settings', {key:'resumenLayoutV42', value: true});
+  }
+  if(!settings.find(s=>s.key==='resumenLayoutV43')){
+    // v43: Patrimonio y barras pasan a Análisis; se limpian del orden guardado (lo oculto del resto se conserva)
+    state.resumenLayout = getResumenLayout();
+    await idb.put('settings', {key:'resumenLayout', value: state.resumenLayout});
+    await idb.put('settings', {key:'resumenLayoutV43', value: true});
+  }
   state.goals = goals;
   state.recurring = recurring;
   state.reminders = reminders.sort((a,b)=> (a.done===b.done?0:(a.done?1:-1)) || (a.dueDate||'').localeCompare(b.dueDate||''));
@@ -1077,29 +1090,6 @@ function renderResumen(){
   renderPaymentAlerts();
   renderCashflow();
 
-  const {start:mStart, end:mEnd} = currentMonthRange();
-  const monthExpenses = txInRange(countryTx(state.transactions), mStart, mEnd).filter(t=>t.kind==='expense');
-
-  if(document.getElementById('resumen-general-budget')){
-    renderGeneralBudget(monthExpenses, 'resumen-general-budget', computeMonthFixedProjection(mStart, mEnd));
-  }
-  const budgetsEl = document.getElementById('resumen-budgets');
-  if(budgetsEl){
-    const spendByCat = {};
-    monthExpenses.forEach(t=>{ const acc=getAccount(t.accountId); const amt = toBase(t.amount, acc?acc.currency:state.baseCurrency); spendByCat[t.categoryId] = (spendByCat[t.categoryId]||0)+amt; });
-    const budgetCats = Object.keys(state.budgets).filter(cid => state.budgets[cid] > 0);
-    budgetsEl.innerHTML = '';
-    if(budgetCats.length===0){
-      budgetsEl.innerHTML = emptyState('🎯','Sin presupuestos','Fija un límite por categoría y verás aquí cuánto llevas gastado.','Ir a Presupuestos','goto-presupuestos');
-    } else {
-      budgetCats.slice(0,5).forEach(cid=>{
-        const cat = getCategory(Number(cid));
-        if(!cat) return;
-        budgetsEl.appendChild(budgetRowEl(catIcon(cat)+' '+cat.name, spendByCat[cid]||0, state.budgets[cid], cat.id));
-      });
-    }
-  }
-
   if(document.getElementById('resumen-period')){
     renderPeriodBar('resumen-period', 'resumenPeriod', renderResumen);
     const range = periodRange(state.resumenPeriod);
@@ -1165,12 +1155,9 @@ function renderResumen(){
 
 /* ================= Personalización de bloques del Resumen ================= */
 const RESUMEN_BLOCKS_META = [
-  {id:'saldo', label:'Saldo total'},
-  {id:'presupuestos', label:'Presupuestos de este mes'},
   {id:'avisos', label:'Avisos (tarjeta y renovaciones)'},
-  {id:'patrimonio', label:'Patrimonio neto'},
+  {id:'saldo', label:'Saldo total'},
   {id:'ingresos-gastos', label:'Ingresos y gastos'},
-  {id:'barras', label:'Ingresos y gastos por mes (barras)'},
   {id:'flujo-caja', label:'Proyección de flujo de caja'},
   {id:'movimientos', label:'Últimos movimientos'}
 ];
@@ -1186,31 +1173,14 @@ const RESUMEN_BLOCK_HTML = {
       <div class="accounts-mini" id="accounts-mini"></div>
       <button class="link-btn" id="toggle-hidden-accts">Mostrar cuentas ocultas</button>
     </div>`,
-  presupuestos: `<div class="card">
-      <div class="section-title" style="margin-bottom:10px;">Presupuestos de este mes</div>
-      <div id="resumen-general-budget" style="margin-bottom:14px;"></div>
-      <div id="resumen-budgets"></div>
-    </div>`,
   avisos: `<div class="card" id="card-payment-alerts" style="display:none;">
       <div class="section-title">Avisos</div>
       <div id="payment-alerts-list"></div>
     </div>`,
-  patrimonio: `<div class="card">
-      <div class="section-title">Patrimonio neto <span class="muted">Incluye cuentas ocultas</span></div>
-      <div class="balance-num" id="networth-total" style="font-size:26px; margin-bottom:4px;">€0,00</div>
-      <div class="stat-sub" id="networth-note" style="display:none; margin-bottom:6px;"></div>
-      <div class="trend-head" id="nw-head"></div>
-      <svg class="balance-trend nw-chart" id="nw-chart" viewBox="0 0 300 130"></svg>
-      <div class="trend-info" id="nw-info"></div>
-      <div class="date-chip-row trend-chips" id="nw-chips"></div>
-      <div class="nw-legend" id="nw-legend"></div>
-      <div id="networth-breakdown" style="margin-top:14px;"></div>
-      <div class="split-row" id="nw-extras-row" style="display:none; margin-top:14px;"><div><div class="settings-label" style="font-size:13.5px;">Incluir cuotas y deudas pendientes</div><div class="settings-desc" style="margin-top:2px;">Suma lo que debes y resta lo que aún pagarás</div></div><label class="switch"><input type="checkbox" id="nw-extras-toggle"><span class="switch-slider"></span></label></div>
-    </div>`,
   'ingresos-gastos': `<div class="card">
       <div class="section-title">Ingresos y gastos</div>
       <div class="period-bar" id="resumen-period"></div>
-      <div class="grid-3" style="margin-bottom:22px;">
+      <div class="stat-row-compact">
         <div data-detail="pinc" style="cursor:pointer;">
           <div class="stat-label">Ingresos</div>
           <div class="stat-num income" id="stat-income">€0,00</div>
@@ -1222,24 +1192,16 @@ const RESUMEN_BLOCK_HTML = {
           <div class="stat-sub" id="stat-expense-count"></div>
         </div>
         <div>
-          <div class="stat-label">Balance del período</div>
+          <div class="stat-label">Balance</div>
           <div class="stat-num" id="stat-net">€0,00</div>
-          <div class="stat-sub" id="stat-compare"></div>
         </div>
       </div>
+      <div class="stat-sub stat-compare-line" id="stat-compare"></div>
       <div class="card-cash-line" id="card-cash-line" style="display:none;"></div>
       <div class="section-title" style="font-size:15px;">¿A dónde va tu ingreso?</div>
       <div id="resumen-split" style="margin-bottom:22px;"></div>
       <div class="section-title" style="font-size:15px;">Gastos por categoría</div>
       <div class="chart-wrap" id="resumen-chart"></div>
-    </div>`,
-  barras: `<div class="card">
-      <div class="section-title">Ingresos y gastos por mes</div>
-      <div class="trend-head" id="bars-head"></div>
-      <svg class="balance-trend bars-chart" id="bars-chart" viewBox="0 0 300 130"></svg>
-      <div class="trend-info" id="bars-info"></div>
-      <div class="date-chip-row trend-chips" id="bars-chips"></div>
-      <div class="nw-legend" id="bars-legend"></div>
     </div>`,
   'flujo-caja': `<div class="card">
       <div class="section-title">Proyección de flujo de caja <select id="cashflow-range" style="font-family:var(--font-body); font-size:12.5px; font-weight:500; border:1px solid var(--rule-strong); border-radius:7px; padding:5px 8px; background:var(--paper);">
@@ -1286,7 +1248,6 @@ function renderResumenBlocksContainer(){
     }
     return html;
   }).join('');
-  foldResumenBlocks(container);
 }
 async function saveResumenLayout(layout){
   state.resumenLayout = layout;
@@ -4610,6 +4571,7 @@ function switchToView(view, push){
   document.getElementById('view-'+view).classList.add('active');
   document.getElementById('mobile-drawer').classList.remove('open');
   currentView = view;
+  if(view==='presupuestos'){ renderNetWorth(); renderReport(); }   // los gráficos de Análisis se dibujan con el ancho real al entrar
   if(push!==false) history.pushState({view}, '');
 }
 
@@ -4634,15 +4596,15 @@ function openFoldCard(card, open, noSave){
   if(head){ head.setAttribute('aria-expanded', open ? 'true' : 'false'); const c = head.querySelector('.fold-caret'); if(c) c.textContent = open ? '▾' : '▸'; }
   if(!noSave){
     const set = foldLoad(); const k = foldTitleOf(card); if(open) set.add(k); else set.delete(k); foldSave(set);
-    if(open && card.dataset.foldRerender) renderResumen();   // los gráficos se dibujan con el ancho real al abrir
   }
   if(open && card.id==='report-card' && typeof renderReport==='function') renderReport();
+  if(open && card.querySelector('#networth-total, #bars-chart')) renderNetWorth();   // v43: Patrimonio y barras viven en Análisis; se dibujan con el ancho real al abrir
 }
 function ensureCardOpen(el){
   const card = el && el.closest ? el.closest('.fold-card') : null;
   if(card && card.classList.contains('folded')) openFoldCard(card, true);
 }
-function foldifyCards(container, prefix, rerender){
+function foldifyCards(container, prefix){
   const saved = foldLoad();
   const cards = [...container.children].filter(c=> c.classList.contains('card') && c.firstElementChild && c.firstElementChild.classList.contains('section-title'));
   cards.forEach(card=>{
@@ -4660,7 +4622,6 @@ function foldifyCards(container, prefix, rerender){
     title.insertBefore(label, title.firstChild);
     card.classList.add('fold-card');
     card.dataset.foldKey = (prefix ? prefix+'|' : '') + text.textContent.replace(/\s+/g,' ').trim();
-    if(rerender) card.dataset.foldRerender = '1';
     const toggle = ()=> openFoldCard(card, card.classList.contains('folded'));
     label.addEventListener('click', toggle);
     label.addEventListener('keydown', e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); toggle(); } });
@@ -4669,10 +4630,10 @@ function foldifyCards(container, prefix, rerender){
   return cards;
 }
 function addFoldAllBar(container, getCards, before){
-  if(container.querySelector(':scope > .fold-all') || (container.previousElementSibling && container.previousElementSibling.classList && container.previousElementSibling.classList.contains('fold-all') && container.id==='resumen-blocks')) return;
+  if(container.querySelector(':scope > .fold-all')) return;
   const bar = document.createElement('div'); bar.className = 'fold-all';
   bar.innerHTML = '<button type="button" class="fold-all-btn" data-fold-all="open">Abrir todo</button><button type="button" class="fold-all-btn" data-fold-all="close">Cerrar todo</button>';
-  if(container.id==='resumen-blocks') container.parentNode.insertBefore(bar, container); else container.insertBefore(bar, before);
+  container.insertBefore(bar, before);
   bar.addEventListener('click', e=>{
     const b = e.target.closest('[data-fold-all]'); if(!b) return;
     const open = b.dataset.foldAll==='open';
@@ -4681,20 +4642,14 @@ function addFoldAllBar(container, getCards, before){
     const set = foldLoad();
     cards.forEach(c=>{ if(open) set.add(foldTitleOf(c)); else set.delete(foldTitleOf(c)); });
     foldSave(set);
-    if(container.id==='resumen-blocks') renderResumen();
   });
 }
 function setupFoldCards(){
   [['view-presupuestos',''],['view-mas',''],['view-ajustes','ajustes']].forEach(([viewId, prefix])=>{
     const view = document.getElementById(viewId); if(!view) return;
-    const cards = foldifyCards(view, prefix, false);
+    const cards = foldifyCards(view, prefix);
     if(cards.length) addFoldAllBar(view, ()=>[...view.querySelectorAll(':scope > .fold-card')], cards[0]);
   });
-}
-/* Resumen: los bloques se reconstruyen en cada dibujado, así que se vuelven a plegar aquí. El primero (Saldo total) queda siempre abierto. */
-function foldResumenBlocks(container){
-  const cards = foldifyCards(container, 'resumen', true);
-  if(cards.length) addFoldAllBar(container, ()=>[...container.querySelectorAll(':scope > .fold-card')]);
 }
 function setupNav(){
   history.replaceState({view:'resumen'}, '');

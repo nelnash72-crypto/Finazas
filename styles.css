@@ -84,6 +84,12 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 .stat-num{font-family:var(--font-mono); font-variant-numeric:tabular-nums; font-size:22px; font-weight:600;}
 .stat-num.income{color:var(--teal);} .stat-num.expense{color:var(--ochre);}
 .stat-sub{font-size:12px; color:var(--text-soft); margin-top:4px;}
+.stat-row-compact{display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 16px; margin:4px 0 2px;}
+.stat-row-compact > *{flex:0 0 auto;}
+.stat-row-compact .stat-label{font-size:11px; letter-spacing:.8px; margin-bottom:4px;}
+.stat-row-compact .stat-num{font-size:clamp(14px,4.4vw,18px); line-height:1.2; white-space:nowrap;}
+.stat-row-compact .stat-sub{font-size:11px; margin-top:2px;}
+.stat-compare-line{margin:6px 0 14px;}
 
 .section-title{font-family:var(--font-display); font-size:19px; font-weight:600; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;}
 .section-title .muted{font-family:var(--font-body); font-size:12.5px; font-weight:500; color:var(--text-faint);}
