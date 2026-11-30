@@ -226,10 +226,7 @@
       <div class="card">
         <div class="section-title">Presupuesto general <span class="muted">Fijos + variables de este mes</span></div>
         <div id="general-budget-summary"></div>
-        <div style="display:flex; gap:8px; align-items:flex-end; margin-top:14px;">
-          <div class="field" style="flex:1;"><label>Límite mensual</label><input type="number" id="general-budget-input" min="0" step="1" placeholder="0"></div>
-          <button class="btn-secondary" id="save-general-budget">Guardar</button>
-        </div>
+        <button class="btn-secondary btn-sm" id="edit-budgets-shortcut" style="margin-top:14px;">Editar presupuestos</button>
       </div>
 
       <div class="card">
@@ -237,6 +234,10 @@
         <div class="card-cash-line" id="presupuestos-card-cash" style="display:none; margin-bottom:12px;"></div>
         <div class="stat-sub" id="presupuestos-country-note" style="display:none; margin-bottom:10px;"></div>
         <div id="presupuestos-progress"></div>
+        <div id="transfer-progress-wrap" style="display:none; margin-top:16px;">
+          <div class="settings-label" style="margin-bottom:8px;">Ahorro / Inversión <span class="muted">no cuenta como gasto</span></div>
+          <div id="transfer-budget-progress"></div>
+        </div>
       </div>
 
       <div class="card">
@@ -266,7 +267,7 @@
         <div class="stat-sub" id="rp-country-note" style="display:none; margin-bottom:8px;"></div>
         <div class="date-chip-row" id="rp-chips" style="margin:0 0 10px;"></div>
         <div class="date-chip-row" id="rp-type" style="margin:0 0 14px;"></div>
-        <div class="grid-3" id="rp-totals" style="margin-bottom:14px;"></div>
+        <div class="stat-row-compact" id="rp-totals" style="margin-bottom:12px;"></div>
         <div class="stat-sub" id="rp-sub"></div>
         <div class="trend-head" id="rp-head"></div>
         <svg class="rp-chart" id="rp-chart" viewBox="0 0 320 150"></svg>
@@ -274,47 +275,6 @@
         <div class="section-title" style="font-size:15px;">Por categoría <span class="muted">Toca una para ver solo su tendencia</span></div>
         <div id="rp-cats"></div>
         <div style="margin-top:14px;"><button type="button" class="btn-secondary btn-sm" id="rp-print">Imprimir / guardar PDF</button></div>
-      </div>
-
-      <div class="card">
-        <div class="section-title">Ingreso mensual <span class="muted">Opcional, para presupuestos en %</span></div>
-        <div class="settings-desc" style="margin-bottom:12px;">Si lo declaras, puedes fijar categorías y metas como un % de este ingreso en vez de un monto fijo — se recalculan solas si tu ingreso cambia.</div>
-        <div style="display:flex; gap:8px; align-items:flex-end;">
-          <div class="field" style="flex:1;"><label>Ingreso mensual</label><input type="number" id="monthly-income-input" min="0" step="1" placeholder="0"></div>
-          <button class="btn-secondary" id="save-monthly-income">Guardar</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="section-title">Límites de presupuesto <span class="muted">En tu moneda base · deja en 0 para no fijar límite</span></div>
-        <div id="presupuestos-edit"></div>
-        <button class="btn-primary" id="save-budgets">Guardar límites</button>
-      </div>
-
-      <div class="card">
-        <div class="section-title">Ahorro / Inversión <span class="muted">Transferencias categorizadas, no cuentan como gasto</span></div>
-        <div class="settings-desc" style="margin-bottom:12px;">Categoriza tus transferencias de ahorro o inversión (ej. a tu cuenta de ahorros) y fíjales un objetivo mensual en € o en % de tu sueldo. Como son transferencias, no afectan tu presupuesto de gastos ni tu patrimonio total — solo mueven el dinero de cuenta.</div>
-        <div id="transfer-budget-progress" style="margin-bottom:14px;"></div>
-        <div id="transfer-budget-edit"></div>
-        <button class="btn-primary" id="save-transfer-budgets">Guardar objetivos</button>
-      </div>
-
-      <div class="card">
-        <div class="section-title">Categorías de gasto</div>
-        <div id="cats-expense"></div>
-        <button class="btn-secondary btn-sm" id="add-cat-expense" style="margin-top:6px;">+ Nueva categoría de gasto</button>
-      </div>
-
-      <div class="card">
-        <div class="section-title">Categorías de ingreso</div>
-        <div id="cats-income"></div>
-        <button class="btn-secondary btn-sm" id="add-cat-income" style="margin-top:6px;">+ Nueva categoría de ingreso</button>
-      </div>
-
-      <div class="card">
-        <div class="section-title">Categorías de transferencia <span class="muted">Ej. Ahorro, Inversión</span></div>
-        <div id="cats-transfer"></div>
-        <button class="btn-secondary btn-sm" id="add-cat-transfer" style="margin-top:6px;">+ Nueva categoría de transferencia</button>
       </div>
     </section>
 
@@ -361,6 +321,18 @@
       <div class="page-head">
         <div class="page-eyebrow">Preferencias</div>
         <div class="page-title">Ajustes</div>
+      </div>
+
+      <div class="card no-fold">
+        <div class="section-title">Presupuestos y categorías</div>
+        <div class="settings-row">
+          <div><div class="settings-label">Categorías</div><div class="settings-desc">Gasto, ingreso y transferencia: nombres, iconos, orden y subcategorías</div></div>
+          <button class="btn-secondary btn-sm" id="open-cats-modal">Editar</button>
+        </div>
+        <div class="settings-row">
+          <div><div class="settings-label">Presupuestos</div><div class="settings-desc">Ingreso mensual, límite general, límites por categoría y objetivos de ahorro / inversión</div></div>
+          <button class="btn-secondary btn-sm" id="open-budgets-modal">Editar</button>
+        </div>
       </div>
 
       <div class="card">
@@ -469,6 +441,69 @@
 </div>
 
 <button id="fab-add" class="fab-btn" title="Añadir movimiento" aria-label="Añadir movimiento">+</button>
+
+<div class="modal-overlay" id="budgets-overlay" style="display:none;">
+  <div class="modal-panel">
+    <div class="modal-header">
+      <div class="section-title" style="margin-bottom:0;">Presupuestos</div>
+      <button class="icon-btn" id="budgets-close" title="Cerrar">✕</button>
+    </div>
+    <div class="cats-scroll">
+      <div class="cats-group">
+        <div class="section-title">Límite general <span class="muted">Fijos + variables</span></div>
+        <div style="display:flex; gap:8px; align-items:flex-end;">
+          <div class="field" style="flex:1;"><label>Límite mensual</label><input type="number" id="general-budget-input" min="0" step="1" placeholder="0"></div>
+          <button class="btn-secondary" id="save-general-budget">Guardar</button>
+        </div>
+      </div>
+      <div class="cats-group">
+        <div class="section-title">Ingreso mensual <span class="muted">Opcional, para presupuestos en %</span></div>
+        <div class="settings-desc" style="margin-bottom:12px;">Si lo declaras, puedes fijar categorías y metas como un % de este ingreso en vez de un monto fijo — se recalculan solas si tu ingreso cambia.</div>
+        <div style="display:flex; gap:8px; align-items:flex-end;">
+          <div class="field" style="flex:1;"><label>Ingreso mensual</label><input type="number" id="monthly-income-input" min="0" step="1" placeholder="0"></div>
+          <button class="btn-secondary" id="save-monthly-income">Guardar</button>
+        </div>
+      </div>
+      <div class="cats-group">
+        <div class="section-title">Límites de presupuesto <span class="muted">En tu moneda base · deja en 0 para no fijar límite</span></div>
+        <div id="presupuestos-edit"></div>
+        <button class="btn-primary" id="save-budgets">Guardar límites</button>
+      </div>
+      <div class="cats-group">
+        <div class="section-title">Ahorro / Inversión <span class="muted">Transferencias categorizadas, no cuentan como gasto</span></div>
+        <div class="settings-desc" style="margin-bottom:12px;">Fíjales un objetivo mensual en € o en % de tu sueldo. Como son transferencias, no afectan tu presupuesto de gastos ni tu patrimonio total. Las categorías se crean en Ajustes › Categorías.</div>
+        <div id="transfer-budget-edit"></div>
+        <button class="btn-primary" id="save-transfer-budgets">Guardar objetivos</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="cats-overlay" style="display:none;">
+  <div class="modal-panel">
+    <div class="modal-header">
+      <div class="section-title" style="margin-bottom:0;">Categorías</div>
+      <button class="icon-btn" id="cats-close" title="Cerrar">✕</button>
+    </div>
+    <div class="cats-scroll">
+      <div class="cats-group">
+        <div class="section-title">Categorías de gasto</div>
+        <div id="cats-expense"></div>
+        <button class="btn-secondary btn-sm" id="add-cat-expense" style="margin-top:6px;">+ Nueva categoría de gasto</button>
+      </div>
+      <div class="cats-group">
+        <div class="section-title">Categorías de ingreso</div>
+        <div id="cats-income"></div>
+        <button class="btn-secondary btn-sm" id="add-cat-income" style="margin-top:6px;">+ Nueva categoría de ingreso</button>
+      </div>
+      <div class="cats-group">
+        <div class="section-title">Categorías de transferencia <span class="muted">Ej. Ahorro, Inversión</span></div>
+        <div id="cats-transfer"></div>
+        <button class="btn-secondary btn-sm" id="add-cat-transfer" style="margin-top:6px;">+ Nueva categoría de transferencia</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <div class="modal-overlay" id="detail-overlay" style="display:none;">
   <div class="modal-panel">

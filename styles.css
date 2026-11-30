@@ -471,3 +471,42 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 .sel-wrap{display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:0 0 6px;}
 .sel-wrap .fin-row{margin:0;}
 .fin-info{font-size:12.5px; color:var(--text-soft); margin:0 0 16px;}
+
+.cf-subtotal .budget-cat{font-weight:600; color:var(--text-soft);}
+.cf-estimate .budget-cat{font-style:italic;}
+
+.rp-others{display:block; width:100%; margin-top:8px; padding:9px 10px; background:var(--paper-2, transparent); border:1px dashed var(--rule-strong); border-radius:9px; color:var(--text-soft); font-family:var(--font-body); font-size:13px; cursor:pointer; text-align:center;}
+#rp-totals.stat-row-compact{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px;}
+#rp-totals > *{min-width:0;}
+#rp-totals .stat-num{font-size:clamp(13px,4vw,17px);}
+#rp-totals .stat-sub{white-space:normal; overflow-wrap:anywhere; line-height:1.3;}
+
+/* ===== Ventana "Categorías" (v46): pantalla completa en móvil, ancha en escritorio ===== */
+#cats-overlay .modal-panel{display:flex; flex-direction:column; overflow:hidden; max-width:640px;}
+#cats-overlay .cats-scroll{flex:1; min-height:0; overflow-y:auto; padding-top:8px;}
+#cats-overlay .cats-group{margin-bottom:22px;}
+@media (max-width:760px){
+  #cats-overlay{align-items:stretch;}
+  #cats-overlay .modal-panel{
+    max-width:none; max-height:none; height:100%; border-radius:0;
+    padding:max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom));
+  }
+}
+@media (min-width:761px){ #cats-overlay .modal-panel{height:88vh;} }
+
+/* ===== Ventana "Presupuestos" (v47): mismo estilo que Categorías ===== */
+#budgets-overlay .modal-panel{display:flex; flex-direction:column; overflow:hidden; max-width:640px;}
+#budgets-overlay .cats-scroll{flex:1; min-height:0; overflow-y:auto; padding-top:8px;}
+#budgets-overlay .cats-group{margin-bottom:22px;}
+@media (max-width:760px){
+  #budgets-overlay{align-items:stretch;}
+  #budgets-overlay .modal-panel{
+    max-width:none; max-height:none; height:100%; border-radius:0;
+    padding:max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom));
+  }
+}
+@media (min-width:761px){ #budgets-overlay .modal-panel{height:88vh;} }
+#budgets-overlay .field{min-width:0;}
+#budgets-overlay .field input{min-width:0; width:100%;}
+#budgets-overlay .cats-scroll{overflow-x:hidden;}
+#budgets-overlay .cats-group > div[style*="display:flex"] > button{flex:0 0 auto;}

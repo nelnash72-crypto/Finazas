@@ -254,7 +254,7 @@ async function loadAll(){
   budgets.forEach(b=>{
     const mode = b.mode || 'fixed';
     const value = (b.value !== undefined) ? b.value : (b.limit || 0);
-    state.budgetConfig[b.categoryId] = {mode, value};
+    state.budgetConfig[b.categoryId] = {mode, value, inCashflow: !!b.inCashflow, cashflowCountry: b.cashflowCountry || ''};
     state.budgets[b.categoryId] = mode==='percent' ? (value/100) * state.monthlyIncome : value;
   });
   const baseSetting = settings.find(s=>s.key==='baseCurrency');
@@ -1462,7 +1462,7 @@ function projectRecurringOccurrences(r, fromDate, toDate){
     if(next < fromDate) next = fromDate;   // vencido: se espera hoy
     let it = 0;
     while(next && next <= toDate && it < 60){
-      out.push({date:next, label:(r.note || getCategory(r.categoryId)?.name || 'Recurrente'), amount:r.amount, currency: getAccount(r.accountId)?.currency||state.baseCurrency, kind:r.kind, accountId:r.accountId});
+      out.push({date:next, label:(r.note || getCategory(r.categoryId)?.name || 'Recurrente'), amount:r.amount, currency: getAccount(r.accountId)?.currency||state.baseCurrency, kind:r.kind, accountId:r.accountId, categoryId:r.categoryId});
       next = addDaysISO(next, days); it++;
     }
     return out;
@@ -1475,7 +1475,7 @@ function projectRecurringOccurrences(r, fromDate, toDate){
         const fromAcc = getAccount(r.fromAccountId);
         out.push({date:next, label:'⇄ '+(r.note||'Transferencia recurrente'), amount:r.fromAmount, currency: fromAcc?fromAcc.currency:state.baseCurrency, kind:'transfer', accountId:r.fromAccountId});
       } else {
-        out.push({date:next, label:(r.note || getCategory(r.categoryId)?.name || 'Recurrente'), amount:r.amount, currency: getAccount(r.accountId)?.currency||state.baseCurrency, kind:r.kind, accountId:r.accountId});
+        out.push({date:next, label:(r.note || getCategory(r.categoryId)?.name || 'Recurrente'), amount:r.amount, currency: getAccount(r.accountId)?.currency||state.baseCurrency, kind:r.kind, accountId:r.accountId, categoryId:r.categoryId});
       }
     }
     next = nextRecurringDate(next, r.frequency);
@@ -1491,7 +1491,7 @@ function projectInstallmentOccurrences(it, fromDate, toDate){
   let iterations = 0;
   while(next && next <= toDate && paid < it.totalInstallments && iterations < 60){
     if(next >= fromDate){
-      out.push({date:next, label:`${it.name} · Cuota ${paid+1}/${it.totalInstallments}`, amount:installmentAmountFor(it, paid), currency: getAccount(it.accountId)?.currency||state.baseCurrency, kind:'expense', accountId:it.accountId});
+      out.push({date:next, label:`${it.name} · Cuota ${paid+1}/${it.totalInstallments}`, amount:installmentAmountFor(it, paid), currency: getAccount(it.accountId)?.currency||state.baseCurrency, kind:'expense', accountId:it.accountId, categoryId:it.categoryId});
     }
     paid++;
     next = installmentAfter(it, next, paid);
@@ -1577,6 +1577,56 @@ function computeCashflowProjection(range){
   items.sort((x,y)=> x.date.localeCompare(y.date));
   return items;
 }
+/* ===== Gastos estimados en el flujo de caja (v44): el presupuesto de las categorías marcadas "Incluir en flujo de caja" ===== */
+function committedExpenseByCategory(from, to){
+  const out = {};
+  const add = o=>{ if(o.kind!=='expense' || o.categoryId==null) return; out[o.categoryId] = (out[o.categoryId]||0) + toBase(o.amount, o.currency); };
+  state.recurring.forEach(r=>{ if(!r.isTransfer) projectRecurringOccurrences(r, from, to).forEach(add); });
+  state.installments.forEach(it=> projectInstallmentOccurrences(it, from, to).forEach(add));
+  return out;
+}
+function daysInclusive(a, b){ return Math.round((new Date(b+'T00:00:00') - new Date(a+'T00:00:00')) / 86400000) + 1; }
+function computeCashflowEstimates(range){
+  const cats = sortedCategories('expense').filter(c=>{ const cfg = state.budgetConfig[c.id]; return cfg && cfg.inCashflow && state.budgets[c.id] > 0; });
+  if(!cats.length) return [];
+  const {from, to} = cashflowWindow(range);
+  const today = todayISO();
+  const months = [];
+  let ref = from < today ? today : from;
+  while(ref <= to && months.length < 4){ const m = monthRangeFor(ref); months.push(m); ref = addDaysISO(m.end, 1); }
+  const cur = currentMonthRange();
+  const spentByCat = {};
+  txInRange(state.transactions, cur.start, cur.end).filter(t=>t.kind==='expense').forEach(t=>{
+    const acc = getAccount(t.accountId);
+    spentByCat[t.categoryId] = (spentByCat[t.categoryId]||0) + toBase(t.amount, acc?acc.currency:state.baseCurrency);
+  });
+  const total = {};
+  months.forEach(m=>{
+    const isCurrent = m.start <= today && today <= m.end;
+    const qStart = isCurrent ? today : m.start;
+    const partStart = [from, m.start, today].reduce((x,y)=> x>y?x:y), partEnd = to < m.end ? to : m.end;
+    if(partStart > partEnd) return;
+    const share = daysInclusive(partStart, partEnd) / daysInclusive(qStart, m.end);
+    const committed = committedExpenseByCategory(qStart, m.end);
+    cats.forEach(c=>{
+      const limit = state.budgets[c.id];
+      const base = Math.max(0, limit - (isCurrent ? (spentByCat[c.id]||0) : 0) - (committed[c.id]||0));
+      total[c.id] = (total[c.id]||0) + base * share;
+    });
+  });
+  const out = [];
+  cats.forEach(c=>{
+    const cfg = state.budgetConfig[c.id];
+    let country = (cfg.cashflowCountry || state.defaultCountry || '').trim();
+    // Si ese país no existe en ninguna cuenta, no se crea una sección fantasma: va al único país real, o sin país
+    const real = countryOptions().countries;
+    if(!real.some(x=>countryKey(x)===countryKey(country))) country = real.length===1 ? real[0] : '';
+    const currency = countryCurrency(country);
+    const amount = convertAmount(total[c.id]||0, state.baseCurrency, currency);
+    if(amount > 0.005) out.push({estimate:true, kind:'expense', label:c.name, categoryId:c.id, country, amount, currency, limit:state.budgets[c.id], spent:spentByCat[c.id]||0});
+  });
+  return out;
+}
 /* País de una cuenta: texto libre; mismo país = mismo texto sin importar mayúsculas/espacios. Sin país = vacío. */
 function accountCountry(accountId){
   const a = getAccount(accountId);
@@ -1641,7 +1691,7 @@ function groupCashflowByCountry(items){
   const groups = new Map();
   const order = []; state.accounts.forEach(a=>{ const c = accountCountry(a.id); if(c && !order.some(x=>countryKey(x)===countryKey(c))) order.push(c); });
   items.forEach(it=>{
-    const c = accountCountry(it.accountId);
+    const c = it.country !== undefined ? it.country : accountCountry(it.accountId);
     const k = countryKey(c);
     if(!groups.has(k)) groups.set(k, {country:c, items:[]});
     groups.get(k).items.push(it);
@@ -1654,6 +1704,18 @@ function groupCashflowByCountry(items){
 function cashflowItemHtml(it){
   const sign = it.kind==='income' ? '+' : (it.kind==='transfer' ? '' : '−');
   return `<div class="budget-row"><div class="budget-top"><div class="budget-cat">${escapeHtml(it.label)}</div><div class="ledger-amount ${it.kind}">${sign}${fmtMoney(it.amount, it.currency).replace('-','')}</div></div><div class="stat-sub">${fmtDate(it.date)}${it.detail ? ' · '+escapeHtml(it.detail) : ''}</div></div>`;
+}
+function cashflowEstimateHtml(e){
+  return `<div class="budget-row cf-estimate"><div class="budget-top"><div class="budget-cat">${escapeHtml(e.label)} (estimado)</div><div class="ledger-amount expense">−${fmtMoney(e.amount, e.currency).replace('-','')}</div></div><div class="stat-sub">límite ${fmtMoney(e.limit)} · llevas ${fmtMoney(e.spent)}</div></div>`;
+}
+/* Con estimaciones: subtotal "Comprometido", líneas estimadas y "Total previsto". Sin ellas no añade nada. */
+function cashflowEstimateBlockHtml(items, ests, cur){
+  if(!ests.length) return '';
+  const t = cashflowTotals(items, cur);
+  const est = ests.reduce((sum,e)=> sum + convertAmount(e.amount, e.currency, cur), 0);
+  const total = t.net - est;
+  const row = (label, amt, cls)=> `<div class="budget-row cf-subtotal"><div class="budget-top"><div class="budget-cat">${label}</div><div class="ledger-amount ${cls}">${amt<0?'−':''}${fmtMoney(Math.abs(amt), cur)}</div></div></div>`;
+  return row('Comprometido', -t.exp, 'expense') + ests.map(cashflowEstimateHtml).join('') + row('Total previsto', total, total<0?'expense':'income');
 }
 function cashflowTotals(list, cur){
   let exp = 0, inc = 0;
@@ -1668,30 +1730,34 @@ function renderCashflow(){
   const listEl = document.getElementById('cashflow-list');
   const totalEl = document.getElementById('cashflow-total');
   if(!sel || !listEl || !totalEl) return;
-  const items = computeCashflowProjection(sel.value || '30');
-  if(items.length===0){
+  const range = sel.value || '30';
+  const items = computeCashflowProjection(range);
+  const estimates = computeCashflowEstimates(range);
+  if(items.length===0 && estimates.length===0){
     listEl.innerHTML = '<div class="empty-note">Sin pagos ni ingresos comprometidos en este período.</div>';
     totalEl.textContent = '';
     return;
   }
   const all = cashflowTotals(items, state.baseCurrency);
-  totalEl.textContent = `Comprometido: ${fmtMoney(all.exp)} · Ingresos esperados: ${fmtMoney(all.inc)} · Neto: ${fmtMoney(all.net)}`;
-  const groups = groupCashflowByCountry(items);
+  const estBase = estimates.reduce((sum,e)=> sum + convertAmount(e.amount, e.currency, state.baseCurrency), 0);
+  totalEl.textContent = `Comprometido: ${fmtMoney(all.exp)} · Ingresos esperados: ${fmtMoney(all.inc)} · Neto: ${fmtMoney(all.net)}` + (estimates.length ? ` · Estimado: ${fmtMoney(estBase)}` : '');
+  const groups = groupCashflowByCountry(items.concat(estimates));
   if(groups.length < 2){
-    listEl.innerHTML = items.map(cashflowItemHtml).join('');
+    listEl.innerHTML = items.map(cashflowItemHtml).join('') + cashflowEstimateBlockHtml(items, estimates, state.baseCurrency);
     return;
   }
   const home = (state.defaultCountry || '').trim();
   listEl.innerHTML = groups.map(g=>{
+    const gItems = g.items.filter(it=>!it.estimate), gEsts = g.items.filter(it=>it.estimate);
     const cur = countryCurrency(g.country);
-    const t = cashflowTotals(g.items, cur);
-    const tb = cashflowTotals(g.items, state.baseCurrency);
+    const t = cashflowTotals(gItems, cur);
+    const tb = cashflowTotals(gItems, state.baseCurrency);
     const name = g.country ? escapeHtml(g.country) : 'Sin país';
     const small = cur!==state.baseCurrency ? `<div class="stat-sub cf-country-base">≈ ${fmtMoney(tb.net, state.baseCurrency)} en ${state.baseCurrency}</div>` : '';
     const hint = g.country ? '' : `<div class="stat-sub">Asigna un país a estas cuentas para ordenarlas.${home ? ` <button type="button" class="btn-secondary btn-sm" data-cf-assign-country="1">Asignar ${escapeHtml(home)} a todas</button>` : ''}</div>`;
     return `<div class="cf-country"><div class="cf-country-head"><div class="cf-country-name">${g.country?'🌍 ':'❔ '}${name} <span class="muted">· ${cur}</span></div><div class="cf-country-net ${t.net<0?'neg':'pos'}">${fmtMoney(t.net, cur)}</div></div>`
       + `<div class="stat-sub">Comprometido ${fmtMoney(t.exp, cur)} · Ingresos ${fmtMoney(t.inc, cur)} · Neto ${fmtMoney(t.net, cur)}</div>${small}${hint}`
-      + g.items.map(cashflowItemHtml).join('') + `</div>`;
+      + gItems.map(cashflowItemHtml).join('') + cashflowEstimateBlockHtml(gItems, gEsts, cur) + `</div>`;
   }).join('');
 }
 
@@ -2047,7 +2113,7 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
   if(!limit){
     if(elId){ el.innerHTML = ''; return; }
     el.innerHTML = `
-      <div class="stat-sub" style="margin-bottom:10px;">Fija un límite mensual abajo para ver cuánto te queda libre.</div>
+      <div class="stat-sub" style="margin-bottom:10px;">Fija un límite mensual en «Editar presupuestos» para ver cuánto te queda libre.</div>
       <div class="budget-row" style="border:none; padding:0;">
         <div class="budget-top"><div class="budget-cat">Fijos (recurrentes y cuotas)</div><div class="budget-nums">${fmtMoney(fixedTotal)}</div></div>
       </div>
@@ -2183,6 +2249,22 @@ function detail_periodTx(req, d){
   d.summary = sumLine(list, ' · '+periodLabelText(range));
 }
 
+/* Informe: movimientos sin categoría del periodo y tipo activos (para revisarlos y asignarles una) */
+function reportUncatList(){
+  const r = reportRange(getReportKey());
+  const type = state.rpType || 'expense';
+  return countryTx(state.transactions).filter(t=> t.date>=r.start && t.date<=r.end && t.kind===type && reportCatKey(t)==='none');
+}
+function detail_rpUncat(req, d){
+  const type = state.rpType || 'expense';
+  const list = reportUncatList();
+  d.title = '❓ Sin categoría';
+  d.list = sortLedgerDesc(list);
+  d.summary = sumLine(list, ' · '+REPORT_OPTIONS.find(o=>o.key===getReportKey()).label.toLowerCase());
+  if(list.length){
+    d.actions = `<div class="field" style="margin-bottom:8px;"><label for="rp-assign-cat">Asignar todos a</label><select id="rp-assign-cat"><option value="">Elige una categoría…</option>${sortedCategories(type).map(c=>`<option value="${c.id}">${catIcon(c)} ${escapeHtml(c.name)}</option>`).join('')}</select></div><button type="button" class="btn-secondary" data-rp-assign="1">Asignar a todos</button><div class="settings-desc" style="margin-top:8px;">O desliza cada movimiento para editarlo. Si no recuerdas qué eran, crea una categoría como «No estoy seguro» y asígnalos ahí.</div>`;
+  }
+}
 function detail_account(req, d){
   const acct = getAccount(Number(req.id));
   if(!acct){ d.title = 'Cuenta'; d.summary = 'La cuenta ya no existe.'; return true; }
@@ -2331,6 +2413,7 @@ const DETAIL_BUILDERS = {
   debt: detail_debt,
   nwx: detail_nwx,
   cmp: detail_compare,
+  rpnone: detail_rpUncat,
   cardcash: detail_cardcash
 };
 
@@ -2405,11 +2488,15 @@ function setupDetailModal(){
   });
 }
 
+function openBudgetsModal(){
+  const ov = document.getElementById('budgets-overlay');
+  if(ov.style.display==='flex') return;
+  ov.style.display = 'flex'; pushOverlayState();
+}
 function goToBudgetEdit(categoryId){
-  document.querySelectorAll('.nav-btn[data-view="presupuestos"]')[0].click();
+  openBudgetsModal();
   const input = document.querySelector(`[data-budget-value="${categoryId}"]`);
   if(!input) return;
-  ensureCardOpen(input);
   input.scrollIntoView({behavior:'smooth', block:'center'});
   input.focus();
   input.select();
@@ -3061,7 +3148,7 @@ function renderPresupuestos(){
   progEl.innerHTML = '';
   const active = expenseCats.filter(c => (state.budgets[c.id]>0) || spendByCat[c.id]);
   if(active.length===0){
-    progEl.innerHTML = '<div class="empty-note">Fija límites abajo para ver tu progreso mensual aquí.</div>';
+    progEl.innerHTML = '<div class="empty-note">Fija límites en Ajustes › Presupuestos para ver tu progreso mensual aquí.</div>';
   } else {
     active.forEach(c => progEl.appendChild(budgetRowEl(catIcon(c)+' '+c.name, spendByCat[c.id]||0, state.budgets[c.id]||0, c.id, cardLater[c.id]||0)));
   }
@@ -3070,7 +3157,7 @@ function renderPresupuestos(){
   editEl.innerHTML = expenseCats.map(c=>{
     const cfg = state.budgetConfig[c.id] || {mode:'fixed', value:0};
     const resolved = state.budgets[c.id] || 0;
-    return budgetEditRowHtml(c, cfg, resolved);
+    return budgetEditRowHtml(c, cfg, resolved, true);
   }).join('');
 
   // Ahorro / Inversión: transferencias categorizadas, tracked por separado de los gastos
@@ -3086,12 +3173,15 @@ function renderPresupuestos(){
   const trProgEl = document.getElementById('transfer-budget-progress');
   const trEditEl = document.getElementById('transfer-budget-edit');
   if(trProgEl && trEditEl){
+    const trWrap = document.getElementById('transfer-progress-wrap');
     if(transferCats.length===0){
-      trProgEl.innerHTML = '<div class="empty-note">Crea una categoría de transferencia abajo (ej. "Ahorro") para empezar.</div>';
-      trEditEl.innerHTML = '';
+      trProgEl.innerHTML = '';
+      if(trWrap) trWrap.style.display = 'none';
+      trEditEl.innerHTML = '<div class="empty-note">Crea una categoría de transferencia en Ajustes › Categorías (ej. "Ahorro") para empezar.</div>';
     } else {
       const activeTr = transferCats.filter(c => (state.budgets[c.id]>0) || transferByCat[c.id]);
-      trProgEl.innerHTML = activeTr.length===0 ? '<div class="empty-note">Fija objetivos abajo para ver tu progreso mensual aquí.</div>' : '';
+      trProgEl.innerHTML = '';
+      if(trWrap) trWrap.style.display = activeTr.length===0 ? 'none' : 'block';
       activeTr.forEach(c => trProgEl.appendChild(budgetRowEl(catIcon(c)+' '+c.name, transferByCat[c.id]||0, state.budgets[c.id]||0)));
       trEditEl.innerHTML = transferCats.map(c=>{
         const cfg = state.budgetConfig[c.id] || {mode:'fixed', value:0};
@@ -3105,7 +3195,16 @@ function renderPresupuestos(){
   renderCategoriesEditor('cats-income', 'income');
   renderCategoriesEditor('cats-transfer', 'transfer');
 }
-function budgetEditRowHtml(c, cfg, resolved){
+function budgetEditRowHtml(c, cfg, resolved, showCashflow){
+  const countries = countryOptions().countries;
+  const cfHtml = !showCashflow ? '' : `
+      <div class="cf-opt" style="flex:1 1 100%; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--text-soft);"><input type="checkbox" data-cf-toggle="${c.id}" ${cfg.inCashflow?'checked':''}> Incluir en flujo de caja</label>
+        ${countries.length>1 ? `<select data-cf-country="${c.id}" style="${cfg.inCashflow?'':'display:none; '}font-family:var(--font-body); font-size:12.5px; border:1px solid var(--rule-strong); border-radius:7px; padding:4px 6px; background:var(--paper);">
+          <option value="">País por defecto (${escapeHtml((state.defaultCountry||'').trim()||'sin país')})</option>
+          ${countries.map(x=>`<option value="${escapeHtml(x)}" ${countryKey(cfg.cashflowCountry)===countryKey(x)?'selected':''}>${escapeHtml(x)}</option>`).join('')}
+        </select>` : ''}
+      </div>`;
   return `
     <div class="rate-row" style="flex-wrap:wrap; row-gap:6px;">
       <label style="flex:1 1 140px;">${catIcon(c)} ${escapeHtml(c.name)}</label>
@@ -3116,7 +3215,7 @@ function budgetEditRowHtml(c, cfg, resolved){
           <option value="percent" ${cfg.mode==='percent'?'selected':''}>% sueldo</option>
         </select>
         ${cfg.mode==='percent' ? `<span class="muted" style="font-size:11px; white-space:nowrap;">≈ ${fmtMoney(resolved)}</span>` : ''}
-      </div>
+      </div>${cfHtml}
     </div>
   `;
 }
@@ -3194,6 +3293,8 @@ function reportBuckets(r){
   return {list:out, idx};
 }
 function pctChange(a, b){ return b>0.004 ? (a-b)/b*100 : null; }
+/* Categoría de un movimiento en el Informe: las que ya no existen (o nulas) se juntan en una sola, 'none' */
+function reportCatKey(t){ return getCategory(t.categoryId) ? String(t.categoryId) : 'none'; }
 function computeReport(key, type, catId){
   const r = reportRange(key);
   const sums = (from, to)=>{
@@ -3203,7 +3304,7 @@ function computeReport(key, type, catId){
       if(t.kind!=='income' && t.kind!=='expense') return;
       const v = sumBase([t]);
       if(t.kind==='income') o.inc += v; else o.exp += v;
-      if(t.kind===type) o.byCat[t.categoryId] = (o.byCat[t.categoryId]||0) + v;
+      if(t.kind===type){ const ck = reportCatKey(t); o.byCat[ck] = (o.byCat[ck]||0) + v; }
     });
     return o;
   };
@@ -3215,8 +3316,9 @@ function computeReport(key, type, catId){
     if(t.date<r.start || t.date>r.end || t.kind!==type) return;
     const i = B.idx.get(reportBucketOf(r.gran, t.date)); if(i==null) return;
     const v = sumBase([t]);
-    if(!catSeries[t.categoryId]) catSeries[t.categoryId] = B.list.map(()=>0);
-    catSeries[t.categoryId][i] += v;
+    const ck = reportCatKey(t);
+    if(!catSeries[ck]) catSeries[ck] = B.list.map(()=>0);
+    catSeries[ck][i] += v;
     if(!catId || t.categoryId===catId) B.list[i].v += v;
   });
   return {r, cur, prev, buckets:B.list, catSeries, key, type, catId};
@@ -3239,7 +3341,11 @@ function renderReport(){
   const {r, cur, prev, buckets} = m;
   const rpn = document.getElementById('rp-country-note');
   if(rpn){ const lab = countryFilterLabel(); rpn.style.display = lab ? 'block' : 'none'; rpn.textContent = lab ? `Solo cuentas de ${lab}.` : ''; }
-  document.getElementById('rp-chips').innerHTML = REPORT_OPTIONS.map(o=>`<button type="button" class="date-chip${o.key===key?' active':''}" data-rp-key="${o.key}">${o.label}</button>`).join('');
+  // Periodo compacto: "Mes actual" y "30 días" siempre; el resto plegado tras "Más" (el periodo activo siempre se ve)
+  const shownKeys = ['month','30'];
+  if(!shownKeys.includes(key)) shownKeys.push(key);
+  document.getElementById('rp-chips').innerHTML = REPORT_OPTIONS.filter(o=> state.rpMore || shownKeys.includes(o.key)).map(o=>`<button type="button" class="date-chip${o.key===key?' active':''}" data-rp-key="${o.key}">${o.label}</button>`).join('')
+    + `<button type="button" class="date-chip" data-rp-more="1" aria-expanded="${state.rpMore?'true':'false'}">${state.rpMore?'Menos ▴':'Más ▾'}</button>`;
   document.getElementById('rp-type').innerHTML = [['expense','Gastos'],['income','Ingresos']].map(([k,l])=>`<button type="button" class="date-chip${k===type?' active':''}" data-rp-type="${k}">${l}</button>`).join('')
     + (state.rpCat ? `<button type="button" class="date-chip active" data-rp-cat-clear="1">${catIcon(getCategory(state.rpCat))} ${escapeHtml(getCategory(state.rpCat).name)} ✕</button>` : '');
   const net = cur.inc - cur.exp, pnet = prev ? prev.inc - prev.exp : null;
@@ -3273,7 +3379,7 @@ function renderReport(){
     }
   } else trEl.innerHTML = '';
   // categorías
-  const rows = Object.keys(cur.byCat).map(id=>({id:Number(id), total:cur.byCat[id], prevTotal: prev ? (prev.byCat[id]||0) : null, series:m.catSeries[id]||[]})).filter(x=>x.total>0.004).sort((a,b)=>b.total-a.total);
+  const rows = Object.keys(cur.byCat).map(id=>({key:id, id:id==='none'?null:Number(id), total:cur.byCat[id], prevTotal: prev ? (prev.byCat[id]||0) : null, series:m.catSeries[id]||[]})).filter(x=>x.total>0.004).sort((a,b)=>b.total-a.total);
   const sumCats = rows.reduce((a,b)=>a+b.total,0) || 1;
   const col = type==='expense' ? 'var(--over)' : 'var(--teal)';
   const spark = (arr)=>{
@@ -3282,15 +3388,22 @@ function renderReport(){
     const pts = arr.map((v,i)=> (i/(n-1)*54+1).toFixed(1)+','+(15-(v/mx)*13).toFixed(1)).join(' ');
     return `<svg class="rp-spark" viewBox="0 0 56 16" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
   };
-  document.getElementById('rp-cats').innerHTML = rows.length ? rows.map(x=>{
-    const c = getCategory(x.id);
+  const rowHtml = (x)=>{
+    const c = x.id==null ? null : getCategory(x.id);
     const share = x.total/sumCats*100;
-    return `<div class="rp-cat${state.rpCat===x.id?' sel':''}" data-rp-cat="${x.id}">
-      <div class="rp-cat-top"><div class="rp-cat-name">${c ? catIcon(c)+' '+escapeHtml(c.name) : 'Sin categoría'}</div>${spark(x.series)}<div class="rp-cat-amt">${fmtMoney(x.total)}</div></div>
+    return `<div class="rp-cat${x.id!=null && state.rpCat===x.id?' sel':''}" data-rp-cat="${x.key}">
+      <div class="rp-cat-top"><div class="rp-cat-name">${c ? catIcon(c)+' '+escapeHtml(c.name) : '❓ Sin categoría'}</div>${spark(x.series)}<div class="rp-cat-amt">${fmtMoney(x.total)}</div></div>
       <div class="budget-track"><div class="budget-fill" style="width:${share.toFixed(1)}%; background:${col};"></div></div>
-      <div class="stat-sub">${share.toFixed(0)} % del total${x.prevTotal!==null ? ' · '+(deltaHtml(x.total, x.prevTotal, type==='expense', phrase) || '<span class="muted">sin datos antes</span>') : ''}</div>
+      <div class="stat-sub">${share.toFixed(0)} % del total${x.prevTotal!==null ? (deltaHtml(x.total, x.prevTotal, type==='expense', phrase) ? ' · '+deltaHtml(x.total, x.prevTotal, type==='expense', phrase) : '') : ''}${x.id==null ? ' · <span class="muted">toca para revisarlas y asignarles una categoría</span>' : ''}</div>
     </div>`;
-  }).join('') : '<div class="empty-note">Nada que mostrar en este periodo.</div>';
+  };
+  const TOP = 8;
+  const hidden = state.rpCatsMore ? [] : rows.slice(TOP).filter(x=> !(x.id!=null && x.id===state.rpCat));
+  const shown = rows.filter(x=> !hidden.includes(x));
+  const othersTotal = hidden.reduce((a,b)=>a+b.total,0);
+  document.getElementById('rp-cats').innerHTML = rows.length
+    ? shown.map(rowHtml).join('') + (rows.length>TOP ? `<button type="button" class="rp-others" data-rp-others="1">${state.rpCatsMore ? 'Mostrar menos ▴' : `Otras (${hidden.length}) · ${fmtMoney(othersTotal)} ▾`}</button>` : '')
+    : '<div class="empty-note">Nada que mostrar en este periodo.</div>';
 }
 function reportChartHead(idx){
   const m = reportModel; if(!m) return;
@@ -3325,13 +3438,27 @@ function renderReportChart(){
   svg.innerHTML = html;
 }
 function setupReport(){
-  document.addEventListener('click', (e)=>{
+  document.addEventListener('click', async (e)=>{
     const k = e.target.closest('[data-rp-key]');
-    if(k){ try{ localStorage.setItem('libro_report_key', k.dataset.rpKey); }catch(err){} renderReport(); return; }
+    if(e.target.closest('[data-rp-more]')){ state.rpMore = !state.rpMore; renderReport(); return; }
+    if(k){ try{ localStorage.setItem('libro_report_key', k.dataset.rpKey); }catch(err){} state.rpMore = false; renderReport(); return; }
     const t = e.target.closest('[data-rp-type]');
     if(t){ state.rpType = t.dataset.rpType; state.rpCat = null; renderReport(); return; }
     if(e.target.closest('[data-rp-cat-clear]')){ state.rpCat = null; renderReport(); return; }
+    const asg = e.target.closest('[data-rp-assign]');
+    if(asg){
+      const catId = Number(document.getElementById('rp-assign-cat').value);
+      if(!catId){ toast('Elige una categoría'); return; }
+      const list = reportUncatList();
+      if(!list.length) return;
+      const n = list.length;
+      await applyBatchTxUpdate(list.map(t=>({...t, categoryId:catId, subcategory:''})), list.map(t=>({...t})), `${n} movimiento${n===1?'':'s'} asignado${n===1?'':'s'} a ${getCategory(catId).name}`);
+      refreshDetailModal();
+      return;
+    }
+    if(e.target.closest('[data-rp-others]')){ state.rpCatsMore = !state.rpCatsMore; renderReport(); return; }
     const c = e.target.closest('[data-rp-cat]');
+    if(c && c.dataset.rpCat==='none'){ openDetailModal({type:'rpnone'}); return; }
     if(c){ const id = Number(c.dataset.rpCat); state.rpCat = state.rpCat===id ? null : id; renderReport(); return; }
     const b = e.target.closest('[data-rb]');
     if(b && b.closest('#rp-chart')){
@@ -3349,7 +3476,7 @@ function printReport(){
   const m = reportModel; if(!m) return;
   const {r, cur, buckets} = m;
   const label = REPORT_OPTIONS.find(o=>o.key===m.key).label;
-  const cats = Object.keys(cur.byCat).map(id=>({c:getCategory(Number(id)), v:cur.byCat[id]})).filter(x=>x.v>0.004).sort((a,b)=>b.v-a.v);
+  const cats = Object.keys(cur.byCat).map(id=>({c:id==='none'?null:getCategory(Number(id)), v:cur.byCat[id]})).filter(x=>x.v>0.004).sort((a,b)=>b.v-a.v);
   const sum = cats.reduce((a,b)=>a+b.v,0) || 1;
   const win = window.open('', '_blank');
   if(!win){ toast('El navegador bloqueó la ventana del informe'); return; }
@@ -4600,13 +4727,9 @@ function openFoldCard(card, open, noSave){
   if(open && card.id==='report-card' && typeof renderReport==='function') renderReport();
   if(open && card.querySelector('#networth-total, #bars-chart')) renderNetWorth();   // v43: Patrimonio y barras viven en Análisis; se dibujan con el ancho real al abrir
 }
-function ensureCardOpen(el){
-  const card = el && el.closest ? el.closest('.fold-card') : null;
-  if(card && card.classList.contains('folded')) openFoldCard(card, true);
-}
 function foldifyCards(container, prefix){
   const saved = foldLoad();
-  const cards = [...container.children].filter(c=> c.classList.contains('card') && c.firstElementChild && c.firstElementChild.classList.contains('section-title'));
+  const cards = [...container.children].filter(c=> c.classList.contains('card') && !c.classList.contains('no-fold') && c.firstElementChild && c.firstElementChild.classList.contains('section-title'));
   cards.forEach(card=>{
     const title = card.firstElementChild;
     const label = document.createElement('span');
@@ -4655,6 +4778,8 @@ function setupNav(){
   history.replaceState({view:'resumen'}, '');
 
   window.addEventListener('popstate', (e)=>{
+    const ipk = document.getElementById('icon-picker-overlay'), cats = document.getElementById('cats-overlay');
+    if(ipk && cats && ipk.style.display==='flex' && cats.style.display==='flex'){ ipk.style.display = 'none'; return; }   // selector de iconos sobre Categorías: cierra solo el selector
     closeAllOverlays();
     const view = (e.state && e.state.view) || 'resumen';
     switchToView(view, false);
@@ -5173,6 +5298,20 @@ function setupMasModals(){
     });
   });
 }
+function setupCatsModal(){
+  const cats = document.getElementById('cats-overlay'), buds = document.getElementById('budgets-overlay');
+  document.getElementById('open-cats-modal').addEventListener('click', ()=>{ cats.style.display = 'flex'; pushOverlayState(); });
+  document.getElementById('cats-close').addEventListener('click', ()=> history.back());
+  cats.addEventListener('click', (e)=>{ if(e.target === cats) history.back(); });
+  document.getElementById('open-budgets-modal').addEventListener('click', openBudgetsModal);
+  document.getElementById('edit-budgets-shortcut').addEventListener('click', openBudgetsModal);
+  document.getElementById('budgets-close').addEventListener('click', ()=> history.back());
+  buds.addEventListener('click', (e)=>{ if(e.target === buds) history.back(); });
+  document.addEventListener('keydown', (e)=>{
+    if(e.key!=='Escape') return;
+    if(cats.style.display==='flex' || buds.style.display==='flex') history.back();
+  });
+}
 function closeMasModal(overlayId){
   history.back();
 }
@@ -5418,32 +5557,35 @@ function setupAccounts(){
 
 /* ================= Events: budgets & categories ================= */
 function setupBudgets(){
-  document.getElementById('save-general-budget').addEventListener('click', async ()=>{
-    const val = parseFloat(document.getElementById('general-budget-input').value) || 0;
-    await idb.put('settings', {key:'generalBudget', value:val});
-    state.generalBudget = val;
-    renderAll();
-    toast('Presupuesto general guardado');
-  });
-
-  document.getElementById('save-monthly-income').addEventListener('click', async ()=>{
-    const val = parseFloat(document.getElementById('monthly-income-input').value) || 0;
-    await idb.put('settings', {key:'monthlyIncome', value:val});
-    await loadAll(); renderAll();
-    toast('Ingreso mensual guardado');
-  });
-
+  // Un solo guardado para toda la ventana: así ningún botón borra lo que escribiste (sin guardar) en otra sección
   async function saveAllBudgetInputs(){
+    const gen = parseFloat(document.getElementById('general-budget-input').value) || 0;
+    const inc = parseFloat(document.getElementById('monthly-income-input').value) || 0;
+    await idb.put('settings', {key:'generalBudget', value:gen});
+    await idb.put('settings', {key:'monthlyIncome', value:inc});
     const valueInputs = document.querySelectorAll('[data-budget-value]');
     for(const inp of valueInputs){
       const catId = Number(inp.dataset.budgetValue);
       const value = parseFloat(inp.value) || 0;
       const modeSel = document.querySelector(`[data-budget-mode="${catId}"]`);
       const mode = modeSel ? modeSel.value : 'fixed';
-      await idb.put('budgets', {categoryId: catId, mode, value});
+      const prev = state.budgetConfig[catId] || {};
+      const tog = document.querySelector(`[data-cf-toggle="${catId}"]`);
+      const csel = document.querySelector(`[data-cf-country="${catId}"]`);
+      const inCashflow = tog ? tog.checked : !!prev.inCashflow;
+      const cashflowCountry = csel ? csel.value : (prev.cashflowCountry || '');
+      await idb.put('budgets', {categoryId: catId, mode, value, inCashflow, cashflowCountry});
     }
     await loadAll(); renderAll();
   }
+  document.getElementById('save-general-budget').addEventListener('click', async ()=>{
+    await saveAllBudgetInputs();
+    toast('Presupuesto general guardado');
+  });
+  document.getElementById('save-monthly-income').addEventListener('click', async ()=>{
+    await saveAllBudgetInputs();
+    toast('Ingreso mensual guardado');
+  });
   document.getElementById('save-budgets').addEventListener('click', async ()=>{
     await saveAllBudgetInputs();
     toast('Límites guardados');
@@ -5468,6 +5610,12 @@ function setupBudgets(){
     toast('Categoría añadida');
   }
 
+  document.addEventListener('change', (e)=>{
+    const tg = e.target.closest && e.target.closest('[data-cf-toggle]');
+    if(!tg) return;
+    const sel = document.querySelector(`[data-cf-country="${tg.dataset.cfToggle}"]`);
+    if(sel) sel.style.display = tg.checked ? '' : 'none';
+  });
   document.addEventListener('change', async (e)=>{
     const rename = e.target.closest('[data-rename-cat]');
     if(rename){
@@ -6002,7 +6150,7 @@ async function init(){
     await loadAll();
     setupTxForm();
     setupQuickAdd();
-    setupMasModals();
+    setupMasModals(); setupCatsModal();
     setupShortcuts();
     setupIconPicker();
     setupLedgerDelegation();
