@@ -299,11 +299,12 @@ async function loadAll(){
     await idb.put('settings', {key:'resumenLayout', value: state.resumenLayout});
     await idb.put('settings', {key:'resumenLayoutV43', value: true});
   }
-  state.goals = goals;
-  state.recurring = recurring;
+  const byOrder = (a,b)=> (a.order??a.id) - (b.order??b.id);   // orden manual (v51); sin `order` se usa el id, o sea el orden de creación
+  state.goals = goals.sort(byOrder);
+  state.recurring = recurring.sort(byOrder);
   state.reminders = reminders.sort((a,b)=> (a.done===b.done?0:(a.done?1:-1)) || (a.dueDate||'').localeCompare(b.dueDate||''));
-  state.debts = debts;
-  state.installments = installments;
+  state.debts = debts.sort(byOrder);
+  state.installments = installments.sort(byOrder);
   state.shortcuts = shortcuts;
 }
 
@@ -416,19 +417,6 @@ function sortedCategories(kind){
 }
 function sortedAccounts(){
   return state.accounts.slice().sort((a,b)=> (a.order??a.id) - (b.order??b.id));
-}
-async function moveCategory(id, dir){
-  const cat = getCategory(id);
-  if(!cat) return;
-  const sorted = sortedCategories(cat.kind);
-  const idx = sorted.findIndex(c=>c.id===id);
-  const swapIdx = idx + dir;
-  if(swapIdx<0 || swapIdx>=sorted.length) return;
-  const a = sorted[idx], b = sorted[swapIdx];
-  const aOrder = a.order ?? a.id, bOrder = b.order ?? b.id;
-  await idb.put('categories', {...a, order:bOrder});
-  await idb.put('categories', {...b, order:aOrder});
-  await loadAll(); renderAll();
 }
 function getAccount(id){ return state.accounts.find(a=>a.id===id); }
 
@@ -2549,7 +2537,7 @@ function ledgerRowEl(item, selectable){
   if(item.itemType==='transfer'){
     const from = getAccount(item.fromAccountId), to = getAccount(item.toAccountId);
     const trCat = item.categoryId ? getCategory(item.categoryId) : null;
-    wrap.innerHTML = `<div class="ledger-row-actions"><button type="button" class="swipe-action edit" data-edit-transfer="${item.id}">Editar</button><button type="button" class="swipe-action delete" data-del-transfer="${item.id}">Eliminar</button></div>`;
+    wrap.innerHTML = swipeActionsHtml('data-edit-transfer','data-del-transfer', item.id);
     row.innerHTML = `
       <div class="ledger-desc"><div class="ledger-note">${trCat ? catIcon(trCat)+' '+escapeHtml(trCat.name) : (item.note || 'Transferencia')}</div><div class="ledger-cat">${from?escapeHtml(from.name):'?'} → ${to?escapeHtml(to.name):'?'}${trCat && item.note ? ' · '+escapeHtml(item.note) : ''}</div></div>
       <div><span class="tag transfer">Transferencia</span></div>
@@ -2560,7 +2548,7 @@ function ledgerRowEl(item, selectable){
     const cat = getCategory(item.categoryId);
     const catLabel = cat ? (catIcon(cat)+' '+cat.name) : 'Sin categoría';
     const secondaryLabel = [item.subcategory ? escapeHtml(item.subcategory) : null, item.note ? escapeHtml(item.note) : null, acc?escapeHtml(acc.name):null].filter(Boolean).join(' · ');
-    wrap.innerHTML = `<div class="ledger-row-actions"><button type="button" class="swipe-action edit" data-edit-tx="${item.id}">Editar</button><button type="button" class="swipe-action delete" data-del-tx="${item.id}">Eliminar</button></div>`;
+    wrap.innerHTML = swipeActionsHtml('data-edit-tx','data-del-tx', item.id);
     row.innerHTML = `
       <div class="ledger-desc"><div class="ledger-note">${escapeHtml(catLabel)}</div><div class="ledger-cat">${secondaryLabel}</div></div>
       <div><span class="tag ${item.kind}">${item.kind==='income'?'Ingreso':'Gasto'}</span></div>
@@ -2577,6 +2565,123 @@ function ledgerRowEl(item, selectable){
     wrap.appendChild(box);
   }
   return wrap;
+}
+
+const ICON_EDIT = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+const ICON_TRASH = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+function swipeActionsHtml(editAttr, delAttr, id){
+  return `<div class="ledger-row-actions"><button type="button" class="swipe-action edit" ${editAttr}="${id}" aria-label="Editar">${ICON_EDIT}</button><button type="button" class="swipe-action delete" ${delAttr}="${id}" aria-label="Eliminar">${ICON_TRASH}</button></div>`;
+}
+/* ===== Reordenar arrastrando: mantén pulsado un elemento y arrástralo =====
+   Un solo mecanismo para todas las listas. El contenedor lleva data-sortable="<tipo>" y cada elemento
+   data-sort-id="<id>". Al soltar se guarda el orden (campo `order`) con SORT_SAVERS[tipo]. */
+const DRAG_HOLD_MS = 450;
+const SORT_STORES = {accounts:'accounts', categories:'categories', goals:'goals', recurring:'recurring', debts:'debts', installments:'installments'};
+let dragSort = null;
+function dragInsertIndex(centers, y){ let i = 0; while(i<centers.length && y>centers[i]) i++; return i; }   // cuántos "otros" quedan por encima de y
+async function saveSortOrder(kind, ids){
+  const store = SORT_STORES[kind]; const list = state[store];
+  for(let i=0;i<ids.length;i++){
+    const rec = list.find(r=>r.id===ids[i]);
+    if(rec && rec.order!==i) await idb.put(store, {...rec, order:i});
+  }
+  await loadAll(); renderAll();
+}
+// Marca una lista como reordenable (si tiene 2 o más elementos) y añade la línea de ayuda
+function markSortableList(el, kind){
+  if(sortItems(el).length>=2){
+    el.dataset.sortable = kind;
+    el.insertAdjacentHTML('beforeend', '<div class="stat-sub drag-hint">Mantén pulsado un elemento y arrástralo para reordenarlo.</div>');
+  } else delete el.dataset.sortable;
+}
+function sortItems(box){ return [...box.children].filter(c=>c.dataset.sortId!==undefined); }
+function sortIds(box){ return sortItems(box).map(c=>Number(c.dataset.sortId)); }
+function dragScroller(el){
+  for(let p=el.parentElement; p; p=p.parentElement){
+    const oy = getComputedStyle(p).overflowY;
+    if((oy==='auto' || oy==='scroll') && p.scrollHeight>p.clientHeight) return p;
+  }
+  return null;
+}
+function dragValid(d){ return d.item.isConnected && d.item.parentElement===d.box; }   // la lista se re-dibujó: el nodo ya no es el de la pantalla
+function dragCancel(){
+  const d = dragSort; if(!d) return;
+  clearTimeout(d.timer); cancelAnimationFrame(d.raf); dragSort = null;
+  d.item.classList.remove('dragging'); d.box.classList.remove('sorting'); d.item.style.transform = '';
+}
+function dragUpdate(){
+  const d = dragSort; if(!d || !d.active) return;
+  if(!dragValid(d)){ dragCancel(); return; }
+  const item = d.item, h = item.getBoundingClientRect().height;
+  const others = sortItems(d.box).filter(c=>c!==item);
+  const centers = others.map(o=>{ const r = o.getBoundingClientRect(); return r.top + r.height/2; });
+  const idx = dragInsertIndex(centers, d.y - d.grab + h/2);
+  const ref = others[idx] || null;
+  if(ref){ if(item.nextElementSibling!==ref) d.box.insertBefore(item, ref); }
+  else if(others.length && others[others.length-1].nextElementSibling!==item) others[others.length-1].after(item);
+  item.style.transform = '';
+  d.tops = item.getBoundingClientRect().top;
+  item.style.transform = `translateY(${d.y - d.grab - d.tops}px)`;
+}
+function dragAutoScroll(){
+  const d = dragSort; if(!d || !d.active) return;
+  const sc = dragScroller(d.item);
+  const r = sc ? sc.getBoundingClientRect() : {top:0, bottom:window.innerHeight};
+  const edge = 70, speed = 14;
+  let dy = 0;
+  if(d.y < r.top + edge) dy = -speed; else if(d.y > r.bottom - edge) dy = speed;
+  if(dy){ if(sc) sc.scrollTop += dy; else window.scrollBy(0, dy); dragUpdate(); }
+  d.raf = requestAnimationFrame(dragAutoScroll);
+}
+function dragBegin(){
+  const d = dragSort; if(!d) return;
+  if(!dragValid(d)){ dragCancel(); return; }
+  d.active = true;
+  d.item.classList.add('dragging'); d.box.classList.add('sorting');
+  d.grab = d.startY - d.item.getBoundingClientRect().top;
+  try{ if(navigator.vibrate) navigator.vibrate(12); }catch(e){}
+  try{ d.item.setPointerCapture(d.pid); }catch(e){}
+  d.raf = requestAnimationFrame(dragAutoScroll);
+}
+function dragEnd(e){
+  const d = dragSort; if(!d) return;
+  if(e && e.pointerId!==undefined && e.pointerId!==d.pid) return;   // otro dedo/ratón: no es el nuestro
+  if(!dragValid(d)){ dragCancel(); return; }
+  clearTimeout(d.timer); cancelAnimationFrame(d.raf);
+  dragSort = null;
+  if(!d.active) return;
+  d.item.classList.remove('dragging'); d.box.classList.remove('sorting'); d.item.style.transform = '';
+  const stop = (ev)=>{ ev.stopPropagation(); ev.preventDefault(); };   // el clic que sigue al soltar no debe abrir el detalle
+  document.addEventListener('click', stop, true);
+  setTimeout(()=> document.removeEventListener('click', stop, true), 400);
+  const now = sortIds(d.box);
+  if(now.join(',') !== d.before.join(',')) saveSortOrder(d.box.dataset.sortable, now);
+}
+function setupDragSort(){
+  const ignore = 'input, select, textarea, button, a, label, .acct-edit-row';   // .acct-edit-row = formularios de edición abiertos
+  document.addEventListener('pointerdown', (e)=>{
+    if(dragSort || (e.pointerType==='mouse' && e.button!==0)) return;
+    if(e.target.closest && e.target.closest(ignore)) return;
+    const item = e.target.closest && e.target.closest('[data-sort-id]'); if(!item) return;
+    const box = item.parentElement; if(!box || !box.dataset.sortable) return;
+    dragSort = {item, box, pid:e.pointerId, startX:e.clientX, startY:e.clientY, y:e.clientY, active:false, grab:0, before:sortIds(box), timer:null, raf:0};
+    dragSort.timer = setTimeout(dragBegin, DRAG_HOLD_MS);
+  });
+  document.addEventListener('pointermove', (e)=>{
+    const d = dragSort; if(!d) return;
+    if(e.pointerId!==undefined && e.pointerId!==d.pid) return;
+    if(!d.active){
+      if(Math.hypot(e.clientX-d.startX, e.clientY-d.startY) > 8){ clearTimeout(d.timer); dragSort = null; }   // fue un scroll, no un arrastre
+      return;
+    }
+    e.preventDefault();
+    d.y = e.clientY; dragUpdate();
+  });
+  document.addEventListener('pointerup', dragEnd);
+  document.addEventListener('pointercancel', dragEnd);
+  document.addEventListener('touchmove', (e)=>{ if(dragSort && dragSort.active && e.cancelable) e.preventDefault(); }, {passive:false});
+  document.addEventListener('contextmenu', (e)=>{ if(dragSort) e.preventDefault(); });
+  document.addEventListener('selectstart', (e)=>{ if(dragSort && dragSort.active) e.preventDefault(); });
 }
 
 // Deslizar una fila de movimiento hacia la izquierda revela Editar/Eliminar (patrón swipe-to-reveal),
@@ -3046,9 +3151,11 @@ function renderCuentas(){
     else accountsSorted.sort((a,b)=> (a.order??a.id) - (b.order??b.id));
     const showReorder = sortMode==='default' && !activeCountryFilter();
     const typeLabels = {efectivo:'Efectivo', banco:'Banco', ahorros:'Ahorros', tarjeta_credito:'Tarjeta de crédito', otro:'Otro'};
-    accountsSorted.forEach((a,idx)=>{
+    if(showReorder) el.dataset.sortable = 'accounts'; else delete el.dataset.sortable;
+    accountsSorted.forEach((a)=>{
       const div = document.createElement('div');
       div.className = 'account-card' + (a.visible===false ? ' hidden-acct' : '');
+      if(showReorder) div.dataset.sortId = a.id;
       const isCard = a.type==='tarjeta_credito';
       const bal = accountBalance(a.id);
       const pendingInstallments = isCard ? cardPendingInstallments(a.id) : 0;
@@ -3065,7 +3172,6 @@ function renderCuentas(){
           </div>
           <div class="acct-right">
             <div class="acct-balance">${fmtMoney(bal, a.currency)}</div>
-            ${showReorder ? `<button class="icon-btn" data-move-account="${a.id}" data-dir="-1" title="Subir" ${idx===0?'disabled style="opacity:.3;"':''}>▲</button><button class="icon-btn" data-move-account="${a.id}" data-dir="1" title="Bajar" ${idx===accountsSorted.length-1?'disabled style="opacity:.3;"':''}>▼</button>` : ''}
             <button class="icon-btn" data-set-default-account="${a.id}" title="${a.isDefault?'Es tu cuenta preferida':'Marcar como preferida'}">${a.isDefault?'⭐':'☆'}</button>
             <button class="icon-btn" data-acct-edit-toggle="${a.id}" title="Corregir saldo">✎</button>
             <button class="icon-btn" data-toggle-visible="${a.id}" title="${a.visible===false?'Mostrar en saldo':'Ocultar del saldo'}">${a.visible===false?'🙈':'👁'}</button>
@@ -3098,6 +3204,7 @@ function renderCuentas(){
       `;
       el.appendChild(div);
     });
+    if(showReorder && accountsSorted.length>1) el.insertAdjacentHTML('beforeend', '<div class="stat-sub drag-hint">Mantén pulsada una cuenta y arrástrala para reordenarla.</div>');
   }
   const curSel = document.getElementById('acc-currency');
   curSel.innerHTML = CURRENCIES.map(c=>`<option value="${c}">${c} — ${CURRENCY_META[c].name}</option>`).join('');
@@ -3114,17 +3221,6 @@ function getDefaultAccountId(){
   return d ? d.id : (state.accounts[0] ? state.accounts[0].id : null);
 }
 
-async function moveAccount(id, dir){
-  const sorted = state.accounts.slice().sort((a,b)=> (a.order??a.id) - (b.order??b.id));
-  const idx = sorted.findIndex(a=>a.id===id);
-  const swapIdx = idx + dir;
-  if(swapIdx<0 || swapIdx>=sorted.length) return;
-  const a = sorted[idx], b = sorted[swapIdx];
-  const aOrder = a.order ?? a.id, bOrder = b.order ?? b.id;
-  await idb.put('accounts', {...a, order:bOrder});
-  await idb.put('accounts', {...b, order:aOrder});
-  await loadAll(); renderAll();
-}
 
 /* ================= Rendering: Presupuestos ================= */
 function renderPresupuestos(){
@@ -3224,15 +3320,15 @@ function renderCategoriesEditor(containerId, kind){
   const el = document.getElementById(containerId);
   const cats = sortedCategories(kind);
   el.innerHTML = '';
-  cats.forEach((cat,idx)=>{
+  el.dataset.sortable = 'categories';   // se reordenan arrastrando (ver setupDragSort)
+  cats.forEach((cat)=>{
     const block = document.createElement('div');
     block.className = 'cat-block';
+    block.dataset.sortId = cat.id;
     block.innerHTML = `
       <div class="cat-block-top">
         <button type="button" class="icon-pick-btn" data-icon-pick="${cat.id}" title="Cambiar icono">${catIcon(cat)}</button>
         <input type="text" value="${escapeHtml(cat.name)}" data-rename-cat="${cat.id}">
-        <button class="icon-btn" data-move-cat="${cat.id}" data-dir="-1" title="Subir" ${idx===0?'disabled style="opacity:.3;"':''}>▲</button>
-        <button class="icon-btn" data-move-cat="${cat.id}" data-dir="1" title="Bajar" ${idx===cats.length-1?'disabled style="opacity:.3;"':''}>▼</button>
         <button class="icon-btn" data-del-cat="${cat.id}" title="Eliminar categoría">✕</button>
       </div>
       <div class="subcats">${cat.subcategories.map(s=>`<span class="subcat-chip">${escapeHtml(s)}<button data-del-subcat="${cat.id}|${escapeHtml(s)}">✕</button></span>`).join('')}</div>
@@ -3520,6 +3616,7 @@ function renderGoals(){
         : (g.monthlyTargetMode==='fixed' ? `Aporte mensual objetivo: ${fmtMoney(g.monthlyTargetValue)}/mes` : '');
       const div = document.createElement('div');
       div.className = 'budget-row';
+      div.dataset.sortId = g.id;
       div.innerHTML = `
         <div class="budget-top" data-detail="goal" data-detail-id="${g.id}" style="cursor:pointer;" title="Ver detalle de la meta">
           <div class="budget-cat">${escapeHtml(g.name)} ${g.targetDate?`<span style="color:var(--text-faint); font-weight:400; font-size:12px;">· ${fmtDate(g.targetDate)}</span>`:''}</div>
@@ -3557,6 +3654,7 @@ function renderGoals(){
       `;
       goalsEl.appendChild(div);
     });
+    markSortableList(goalsEl, 'goals');
   }
 }
 
@@ -3585,6 +3683,7 @@ function renderRecurringList(){
       const freqLabel = r.frequency==='cycle' ? `Cada ${r.cycleDays} días${r.autoCharge?' · automático':''}` : ({weekly:'Semanal', monthly:'Mensual', yearly:'Anual'}[r.frequency] || r.frequency);
       const div = document.createElement('div');
       div.className = 'account-card' + (r.active===false ? ' hidden-acct' : '');
+      div.dataset.sortId = r.id;
 
       if(r.isTransfer){
         const fromAcc = getAccount(r.fromAccountId), toAcc = getAccount(r.toAccountId);
@@ -3657,6 +3756,7 @@ function renderRecurringList(){
       `;
       recEl.appendChild(div);
     });
+    markSortableList(recEl, 'recurring');
   }
 }
 
@@ -3707,6 +3807,7 @@ function renderDebts(){
       const pct = original>0 ? Math.min(100, paid/original*100) : 0;
       const div = document.createElement('div');
       div.className = 'account-card' + (d.settled ? ' hidden-acct' : '');
+      div.dataset.sortId = d.id;
       div.innerHTML = `
         <div class="acct-main-row">
         <div data-detail="debt" data-detail-id="${d.id}" style="cursor:pointer;" title="Ver detalle de la deuda">
@@ -3739,6 +3840,7 @@ function renderDebts(){
       `;
       debtsEl.appendChild(div);
     });
+    markSortableList(debtsEl, 'debts');
   }
 }
 
@@ -3763,6 +3865,7 @@ function renderInstallments(){
       const curr = acc?acc.currency:state.baseCurrency;
       const div = document.createElement('div');
       div.className = 'budget-row';
+      div.dataset.sortId = it.id;
       div.innerHTML = `
         <div class="budget-top">
           <div class="budget-cat">${escapeHtml(it.name)} <span style="color:var(--text-faint); font-weight:400; font-size:12px;">· ${acc?escapeHtml(acc.name):''}</span></div>
@@ -3797,6 +3900,7 @@ function renderInstallments(){
       `;
       instEl.appendChild(div);
     });
+    markSortableList(instEl, 'installments');
   }
 }
 
@@ -4691,13 +4795,14 @@ function renderAll(){
 
 /* ================= Events: nav ================= */
 let currentView = 'resumen';
+let cuentasFromSettings = false;   // true si Cuentas se abrió desde la fila de Ajustes: entonces "‹ Ajustes" es un "atrás" real, sin añadir historial
 
 function switchToView(view, push){
-  document.querySelectorAll('.nav-btn[data-view]').forEach(b=>b.classList.toggle('active', b.dataset.view===view));
+  document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active', b.dataset.view===view || (view==='cuentas' && b.dataset.view==='ajustes')));   // Cuentas vive dentro de Ajustes
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+view).classList.add('active');
-  document.getElementById('mobile-drawer').classList.remove('open');
   currentView = view;
+  if(view!=='cuentas') cuentasFromSettings = false;
   if(view==='presupuestos'){ renderNetWorth(); renderReport(); }   // los gráficos de Análisis se dibujan con el ancho real al entrar
   if(push!==false) history.pushState({view}, '');
 }
@@ -4705,7 +4810,6 @@ function switchToView(view, push){
 function closeAllOverlays(){
   detailRequest = null;
   document.querySelectorAll('.modal-overlay').forEach(m=> m.style.display='none');
-  document.getElementById('mobile-drawer').classList.remove('open');
 }
 
 function pushOverlayState(){
@@ -4785,18 +4889,17 @@ function setupNav(){
     switchToView(view, false);
   });
 
-  document.querySelectorAll('.nav-btn[data-view]').forEach(btn=>{
+  document.querySelectorAll('[data-view]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       if(btn.dataset.view !== currentView) switchToView(btn.dataset.view, true);
-      else document.getElementById('mobile-drawer').classList.remove('open');
     });
   });
 
-  document.getElementById('mobile-menu-toggle').addEventListener('click', ()=>{
-    const drawer = document.getElementById('mobile-drawer');
-    if(drawer.classList.contains('open')) history.back();
-    else { drawer.classList.add('open'); pushOverlayState(); }
-  });
+  // Cuentas ya no es pestaña: se abre desde una fila de Ajustes y se vuelve con "‹ Ajustes"
+  const accRow = document.getElementById('open-accounts-row');
+  accRow.addEventListener('click', ()=>{ switchToView('cuentas', true); cuentasFromSettings = true; });
+  accRow.addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); accRow.click(); } });
+  document.getElementById('accounts-back').addEventListener('click', ()=>{ if(cuentasFromSettings) history.back(); else switchToView('ajustes', true); });
 
   ['brand-home-mobile','brand-home-desktop'].forEach(id=>{
     document.getElementById(id).addEventListener('click', ()=>{
@@ -4980,7 +5083,7 @@ const EMPTY_ACTIONS = {
   'reminder': ()=> document.getElementById('open-reminder-modal').click(),
   'debt': ()=> document.getElementById('open-debt-modal').click(),
   'installment': ()=> document.getElementById('open-installment-modal').click(),
-  'goto-cuentas': ()=> document.querySelectorAll('.nav-btn[data-view="cuentas"]')[0].click(),
+  'goto-cuentas': ()=>{ if(currentView!=='cuentas') switchToView('cuentas', true); },
   'goto-presupuestos': ()=> document.querySelectorAll('.nav-btn[data-view="presupuestos"]')[0].click(),
   'focus-account': ()=>{ const i=document.getElementById('acc-name'); if(i){ i.scrollIntoView({behavior:'smooth',block:'center'}); i.focus(); } },
 };
@@ -5304,6 +5407,7 @@ function setupCatsModal(){
   document.getElementById('cats-close').addEventListener('click', ()=> history.back());
   cats.addEventListener('click', (e)=>{ if(e.target === cats) history.back(); });
   document.getElementById('open-budgets-modal').addEventListener('click', openBudgetsModal);
+  ['open-cats-modal','open-budgets-modal'].forEach(id=>document.getElementById(id).addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); e.currentTarget.click(); } }));
   document.getElementById('edit-budgets-shortcut').addEventListener('click', openBudgetsModal);
   document.getElementById('budgets-close').addEventListener('click', ()=> history.back());
   buds.addEventListener('click', (e)=>{ if(e.target === buds) history.back(); });
@@ -5467,11 +5571,6 @@ function setupAccounts(){
       await loadAll(); renderAll();
       return;
     }
-    const moveBtn = e.target.closest('[data-move-account]');
-    if(moveBtn){
-      await moveAccount(Number(moveBtn.dataset.moveAccount), Number(moveBtn.dataset.dir));
-      return;
-    }
     const defaultBtn = e.target.closest('[data-set-default-account]');
     if(defaultBtn){
       const id = Number(defaultBtn.dataset.setDefaultAccount);
@@ -5629,11 +5728,6 @@ function setupBudgets(){
   });
 
   document.addEventListener('click', async (e)=>{
-    const moveCat = e.target.closest('[data-move-cat]');
-    if(moveCat){
-      await moveCategory(Number(moveCat.dataset.moveCat), Number(moveCat.dataset.dir));
-      return;
-    }
     const delCat = e.target.closest('[data-del-cat]');
     if(delCat){
       if(!confirm('¿Eliminar esta categoría? Los movimientos que la usan mantendrán la referencia antigua.')) return;
@@ -6164,7 +6258,7 @@ async function init(){
     setupDebts();
     setupInstallments();
     setupSearch();
-    setupLedgerSwipe();
+    setupLedgerSwipe(); setupDragSort();
     setupDetailModal();
     setupCycleActions();
     setupSplit();
