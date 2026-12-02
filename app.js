@@ -828,7 +828,10 @@ function trendKeyToDays(key){
     const a = new Date(firstActivityDate()+'T00:00:00'), b = new Date(todayISO()+'T00:00:00');
     return Math.max(2, Math.round((b-a)/86400000)+1);
   }
-  if(key==='month') return Math.max(2, Number(todayISO().slice(8,10)));  // del día 1 a hoy (mín. 2 puntos)
+  if(key==='month'){   // v52: del cierre del día anterior al inicio del mes (00:00 de su día 1) hasta hoy; sigue el mes financiero si está activo
+    const diff = Math.round((new Date(todayISO()+'T00:00:00') - new Date(currentMonthRange().start+'T00:00:00')) / 86400000);
+    return diff + 2;
+  }
   return Number(key);
 }
 function getTrendKey(){
@@ -892,7 +895,7 @@ function renderBalanceTrend(){
   }
   const info = document.getElementById('trend-info');
   if(info){
-    info.innerHTML = `<span>${fmtDate(points[0].date)}</span><span>Hoy</span>`;
+    info.innerHTML = `<span>${key==='month' ? 'Inicio de mes' : fmtDate(points[0].date)}</span><span>Hoy</span>`;
   }
 }
 function trendScrub(e){
@@ -1824,7 +1827,7 @@ function renderNetChart(){
   const chips = document.getElementById('nw-chips');
   if(chips) chips.innerHTML = NW_OPTIONS.map(o=>`<button type="button" class="date-chip${o.key===key?' active':''}" data-nw-days="${o.key}">${o.label}</button>`).join('');
   const info = document.getElementById('nw-info');
-  if(info) info.innerHTML = `<span>${fmtDate(points[0].date)}</span><span>Hoy</span>`;
+  if(info) info.innerHTML = `<span>${key==='month' ? 'Inicio de mes' : fmtDate(points[0].date)}</span><span>Hoy</span>`;
   renderNwLegend();
 }
 function nwScrub(e){
