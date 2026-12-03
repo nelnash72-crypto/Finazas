@@ -352,7 +352,8 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 
 /* ===== Selector de periodo del gráfico de saldo ===== */
 .trend-info{display:flex; justify-content:space-between; font-size:11px; color:var(--text-faint); margin-top:2px;}
-.trend-chips{margin:8px 0 0;}
+.trend-chips{margin:8px 0 0; gap:6px;}
+.trend-chips .date-chip{padding:7px 11px;}
 .trend-chips .date-chip.active{background:var(--ink); border-color:var(--ink); color:#fff;}
 
 /* ===== Gráfico de patrimonio (varias líneas) ===== */

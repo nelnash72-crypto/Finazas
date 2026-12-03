@@ -815,8 +815,45 @@ function totalBalanceBaseAsOf(asOfDate, includeHidden, byCountry){
     return sum + toBase(accountBalanceAsOf(a.id, asOfDate), a.currency);
   }, 0);
 }
-const TREND_OPTIONS = [{key:'month', label:'Mes actual', phrase:'este mes'}, {key:'30', label:'30 días', phrase:'30 días'}, {key:'90', label:'90 días', phrase:'90 días'}, {key:'365', label:'1 año', phrase:'1 año'}];
+const TREND_OPTIONS = [{key:'month', label:'Mes actual', phrase:'este mes'}, {key:'30', label:'30 días', phrase:'30 días'}, {key:'90', label:'90 días', phrase:'90 días'}, {key:'year', label:'Año actual', phrase:'este año'}, {key:'365', label:'1 año', phrase:'1 año'}];
 const NW_OPTIONS = TREND_OPTIONS.concat([{key:'all', label:'Todo', phrase:'todo el historial'}]);
+/* ===== Periodos de los gráficos (v53): "Mes actual" y "30 días" a la vista, el resto en "Más ▾" =====
+   Claves: 'month', '30', '90', '365', 'all', 'year' (año actual: 1 ene → hoy) y 'y2025' (un año pasado, completo). */
+const chartMore = {trend:false, nw:false, bars:false};
+function pastYears(){   // años anteriores desde el primer movimiento, del más reciente al más antiguo
+  const f = Number(firstActivityDate().slice(0,4)), cur = Number(todayISO().slice(0,4)), out = [];
+  for(let y=cur-1; y>=f; y--) out.push(y);
+  return out;
+}
+function periodOptions(base){ return base.concat(pastYears().map(y=>({key:'y'+y, label:String(y), phrase:String(y), year:y}))); }
+function periodOption(base, key){ return periodOptions(base).find(o=>o.key===key); }
+function chartChipsHtml(kind, base, key, attr){
+  const all = periodOptions(base), open = chartMore[kind];
+  const shown = ['month','30']; if(!shown.includes(key)) shown.push(key);
+  return all.filter(o=> open || shown.includes(o.key)).map(o=>`<button type="button" class="date-chip${o.key===key?' active':''}" ${attr}="${o.key}">${o.label}</button>`).join('')
+    + `<button type="button" class="date-chip" data-chart-more="${kind}" aria-expanded="${open?'true':'false'}">${open?'Menos ▴':'Más ▾'}</button>`;
+}
+function chartRange(key){   // {from, to}: from = cierre del día anterior al inicio del periodo (su 00:00); to = hoy o el 31 dic de un año pasado
+  const today = todayISO();
+  if(key==='month') return {from: addDaysISO(currentMonthRange().start, -1), to: today};
+  if(key==='year') return {from: addDaysISO(today.slice(0,4)+'-01-01', -1), to: today};
+  if(/^y\d{4}$/.test(key)){ const y = key.slice(1); return {from: addDaysISO(y+'-01-01', -1), to: y+'-12-31', past: Number(y)}; }
+  const n = trendKeyToDays(key);
+  return {from: addDaysISO(today, -(n-1)), to: today};
+}
+function chartDates(from, to){   // máximo ~120 puntos: en rangos largos un punto cada varios días (el último siempre es `to`)
+  const n = Math.round((new Date(to+'T00:00:00') - new Date(from+'T00:00:00'))/86400000) + 1;
+  const step = Math.max(1, Math.ceil(n/120)), out = [];
+  for(let k=0; k<n; k+=step) out.push(addDaysISO(from, k));
+  if((n-1) % step !== 0) out.push(to);
+  return out;
+}
+function chartEdgeLabels(key){   // etiquetas bajo el gráfico: [izquierda, derecha]
+  if(key==='month') return ['Inicio de mes', 'Hoy'];
+  if(key==='year') return ['Inicio de año', 'Hoy'];
+  if(/^y\d{4}$/.test(key)) return ['Inicio de '+key.slice(1), 'Fin de '+key.slice(1)];
+  return [null, 'Hoy'];
+}
 function firstActivityDate(){
   let first = todayISO();
   state.transactions.forEach(t=>{ if(t.date && t.date < first) first = t.date; });
@@ -828,30 +865,15 @@ function trendKeyToDays(key){
     const a = new Date(firstActivityDate()+'T00:00:00'), b = new Date(todayISO()+'T00:00:00');
     return Math.max(2, Math.round((b-a)/86400000)+1);
   }
-  if(key==='month'){   // v52: del cierre del día anterior al inicio del mes (00:00 de su día 1) hasta hoy; sigue el mes financiero si está activo
-    const diff = Math.round((new Date(todayISO()+'T00:00:00') - new Date(currentMonthRange().start+'T00:00:00')) / 86400000);
-    return diff + 2;
-  }
   return Number(key);
 }
 function getTrendKey(){
   let k = '30';
   try{ k = localStorage.getItem('libro_trend_days') || '30'; }catch(e){}
-  return TREND_OPTIONS.some(o=>o.key===k) ? k : '30';
+  return periodOption(TREND_OPTIONS, k) ? k : '30';
 }
-function computeBalanceTrend(days){
-  // máximo ~120 puntos: en rangos largos se toma un punto cada varios días (el último siempre es hoy)
-  const step = Math.max(1, Math.ceil(days/120));
-  const points = [];
-  const today = new Date(todayISO()+"T00:00:00");
-  for(let i=days-1;i>=0;i-=step){
-    const d = new Date(today);
-    d.setDate(d.getDate()-i);
-    const iso = toISO(d);
-    points.push({date: iso, v: totalBalanceBaseAsOf(iso, false, true)});
-  }
-  if(((days-1) % step) !== 0) points.push({date: todayISO(), v: totalBalanceBaseAsOf(todayISO(), false, true)});
-  return points;
+function computeBalanceTrendRange(from, to){
+  return chartDates(from, to).map(date=>({date, v: totalBalanceBaseAsOf(date, false, true)}));
 }
 let trendModel = null;
 function trendHeadDefault(){
@@ -859,15 +881,15 @@ function trendHeadDefault(){
   const diff = m.last - m.first;
   const pct = m.first !== 0 ? (diff/Math.abs(m.first))*100 : null;
   const sign = diff>=0 ? '+' : '−';
-  const label = TREND_OPTIONS.find(o=>o.key===m.key).phrase;
+  const label = periodOption(TREND_OPTIONS, m.key).phrase;
   return `<span class="${diff<0?'down':'up'}">${diff>=0?'▲':'▼'} ${sign}${fmtMoney(Math.abs(diff))}` + (pct!==null ? ` · ${sign}${Math.abs(pct).toFixed(1).replace('.',',')} %` : '') + `</span> <span class="trend-period">en ${label}</span>`;
 }
 function renderBalanceTrend(){
   const svg = document.getElementById('balance-trend');
   if(!svg) return;
   const key = getTrendKey();
-  const days = trendKeyToDays(key);
-  const points = computeBalanceTrend(days);
+  const rg = chartRange(key);
+  const points = computeBalanceTrendRange(rg.from, rg.to);
   const W = Math.max(200, Math.round(svg.getBoundingClientRect().width) || 300), H = 110, padX = 4, padTop = 10, padBot = 8;
   const vals = points.map(p=>p.v);
   const min = Math.min(...vals), max = Math.max(...vals);
@@ -878,7 +900,7 @@ function renderBalanceTrend(){
   const fillPath = linePath + ` L${coords[coords.length-1][0].toFixed(1)},${H-padBot} L${coords[0][0].toFixed(1)},${H-padBot} Z`;
   const first = vals[0], last = vals[vals.length-1];
   const up = last >= first;
-  trendModel = {key, days, points, coords, first, last, W, H};
+  trendModel = {key, points, coords, first, last, W, H};
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.classList.toggle('down', !up);
   svg.classList.toggle('neg', last < 0);
@@ -891,11 +913,12 @@ function renderBalanceTrend(){
   if(head) head.innerHTML = trendHeadDefault();
   const chips = document.getElementById('trend-chips');
   if(chips){
-    chips.innerHTML = TREND_OPTIONS.map(o=>`<button type="button" class="date-chip${o.key===key?' active':''}" data-trend-days="${o.key}">${o.label}</button>`).join('');
+    chips.innerHTML = chartChipsHtml('trend', TREND_OPTIONS, key, 'data-trend-days');
   }
   const info = document.getElementById('trend-info');
   if(info){
-    info.innerHTML = `<span>${key==='month' ? 'Inicio de mes' : fmtDate(points[0].date)}</span><span>Hoy</span>`;
+    const el = chartEdgeLabels(key);
+    info.innerHTML = `<span>${el[0] || fmtDate(points[0].date)}</span><span>${el[1]}</span>`;
   }
 }
 function trendScrub(e){
@@ -1763,15 +1786,10 @@ let nwModel = null;
 function getNwKey(){
   let k = '30';
   try{ k = localStorage.getItem('libro_nw_days') || '30'; }catch(e){}
-  return NW_OPTIONS.some(o=>o.key===k) ? k : '30';
+  return periodOption(NW_OPTIONS, k) ? k : '30';
 }
-function computeNetWorthSeries(days){
-  const step = Math.max(1, Math.ceil(days/120));
-  const dates = [];
-  const today = new Date(todayISO()+'T00:00:00');
-  for(let i=days-1;i>=0;i-=step){ const d = new Date(today); d.setDate(d.getDate()-i); dates.push(toISO(d)); }
-  if(((days-1) % step) !== 0) dates.push(todayISO());
-  return dates.map(date=>{
+function computeNetWorthRange(from, to){
+  return chartDates(from, to).map(date=>{
     let assets = 0, debts = 0;
     state.accounts.forEach(a=>{
       const v = toBase(accountBalanceAsOf(a.id, date), a.currency);
@@ -1785,7 +1803,7 @@ function nwHeadDefault(){
   const first = m.points[0].net, last = m.points[m.points.length-1].net, diff = last-first;
   const pct = first !== 0 ? (diff/Math.abs(first))*100 : null;
   const sign = diff>=0 ? '+' : '−';
-  const phrase = NW_OPTIONS.find(o=>o.key===m.key).phrase;
+  const phrase = periodOption(NW_OPTIONS, m.key).phrase;
   return `<span class="${diff<0?'down':'up'}">${diff>=0?'▲':'▼'} ${sign}${fmtMoney(Math.abs(diff))}` + (pct!==null ? ` · ${sign}${Math.abs(pct).toFixed(1).replace('.',',')} %` : '') + `</span> <span class="trend-period">en ${phrase}</span>`;
 }
 function renderNwLegend(idx){
@@ -1799,8 +1817,8 @@ function renderNwLegend(idx){
 function renderNetChart(){
   const svg = document.getElementById('nw-chart');
   if(!svg) return;
-  const key = getNwKey(), days = trendKeyToDays(key);
-  const points = computeNetWorthSeries(days);
+  const key = getNwKey(), rg = chartRange(key);
+  const points = computeNetWorthRange(rg.from, rg.to);
   const hasDebts = points.some(p=>p.debts!==0);
   const W = Math.max(200, Math.round(svg.getBoundingClientRect().width) || 300), H = 130, padX = 4, padTop = 10, padBot = 8;
   const visible = NW_SERIES.filter(sr=> !nwHidden.has(sr.id) && (sr.id!=='debts' || hasDebts));
@@ -1809,7 +1827,7 @@ function renderNetChart(){
   const stepX = points.length>1 ? (W-2*padX)/(points.length-1) : 0;
   const yOf = v => H-padBot - ((v-min)/range)*(H-padTop-padBot);
   const xOf = i => padX + i*stepX;
-  nwModel = {key, days, points, W, H, xOf, yOf, visible};
+  nwModel = {key, points, W, H, xOf, yOf, visible};
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const net = points.map(p=>p.net), up = net[net.length-1] >= net[0];
   svg.classList.toggle('down', !up);
@@ -1825,9 +1843,9 @@ function renderNetChart(){
   svg.innerHTML = html;
   const head = document.getElementById('nw-head'); if(head) head.innerHTML = nwHeadDefault();
   const chips = document.getElementById('nw-chips');
-  if(chips) chips.innerHTML = NW_OPTIONS.map(o=>`<button type="button" class="date-chip${o.key===key?' active':''}" data-nw-days="${o.key}">${o.label}</button>`).join('');
+  if(chips) chips.innerHTML = chartChipsHtml('nw', NW_OPTIONS, key, 'data-nw-days');
   const info = document.getElementById('nw-info');
-  if(info) info.innerHTML = `<span>${key==='month' ? 'Inicio de mes' : fmtDate(points[0].date)}</span><span>Hoy</span>`;
+  if(info){ const el = chartEdgeLabels(key); info.innerHTML = `<span>${el[0] || fmtDate(points[0].date)}</span><span>${el[1]}</span>`; }
   renderNwLegend();
 }
 function nwScrub(e){
@@ -1865,7 +1883,7 @@ function setupNwChart(){
   document.addEventListener('pointerout', (e)=>{ if(e.pointerType==='mouse' && e.target.id==='nw-chart') nwScrubEnd(); });
   document.addEventListener('click', (e)=>{
     const pb = e.target.closest('[data-nw-days]');
-    if(pb){ try{ localStorage.setItem('libro_nw_days', pb.dataset.nwDays); }catch(err){} renderNetChart(); return; }
+    if(pb){ try{ localStorage.setItem('libro_nw_days', pb.dataset.nwDays); }catch(err){} chartMore.nw = false; renderNetChart(); return; }
     const sb = e.target.closest('[data-nw-series]');
     if(sb){
       const id = sb.dataset.nwSeries;
@@ -1881,6 +1899,7 @@ const BARS_OPTIONS = [
   {key:'month', label:'Mes actual', phrase:'este mes'},
   {key:'30', label:'30 días', phrase:'30 días'},
   {key:'6m', label:'6 meses', phrase:'6 meses'},
+  {key:'year', label:'Año actual', phrase:'este año'},
   {key:'12m', label:'12 meses', phrase:'12 meses'},
   {key:'all', label:'Todo', phrase:'todo el historial'}
 ];
@@ -1888,7 +1907,7 @@ let barsModel = null, barsSel = null;
 function getBarsKey(){
   let k = 'month';
   try{ k = localStorage.getItem('libro_bars_key') || 'month'; }catch(e){}
-  return BARS_OPTIONS.some(o=>o.key===k) ? k : 'month';
+  return periodOption(BARS_OPTIONS, k) ? k : 'month';
 }
 function computeBarsBuckets(key){
   const today = new Date(todayISO()+'T00:00:00');
@@ -1903,6 +1922,14 @@ function computeBarsBuckets(key){
       mk(iso, new Date(iso+'T00:00:00').toLocaleDateString('es-ES',{weekday:'short', day:'numeric', month:'short'}), iso, iso);
     }
     buckets.mode = 'day';
+  } else if(key==='year' || /^y\d{4}$/.test(key)){   // años naturales: una barra por mes, de enero al mes en curso (o los 12 de un año pasado)
+    const y = key==='year' ? today.getFullYear() : Number(key.slice(1));
+    const last = key==='year' ? today.getMonth()+1 : 12;
+    for(let m=1; m<=last; m++){
+      const ym = y+'-'+String(m).padStart(2,'0');
+      mk(ym, cap(new Date(y, m-1, 1).toLocaleDateString('es-ES',{month:'long', year:'numeric'})), ym+'-01', ym+'-31');
+    }
+    buckets.mode = 'month'; buckets.calendar = true;
   } else {
     let n = key==='6m' ? 6 : 12;
     if(key==='all'){
@@ -1934,7 +1961,7 @@ function computeBarsBuckets(key){
   countryTx(state.transactions).forEach(t=>{
     if(t.kind!=='income' && t.kind!=='expense') return;
     let i;
-    if(buckets.mode==='month' && state.useFinMonth) i = buckets.findIndex(b=> t.date>=b.from && t.date<=b.to);
+    if(buckets.mode==='month' && state.useFinMonth && !buckets.calendar) i = buckets.findIndex(b=> t.date>=b.from && t.date<=b.to);
     else i = idx[buckets.mode==='day' ? t.date : (t.date||'').slice(0,7)];
     if(i===undefined || i<0) return;
     const acc = getAccount(t.accountId);
@@ -1947,7 +1974,7 @@ function barsHead(sel){
   const m = barsModel; if(!m) return '';
   if(sel!=null){ const b = m.buckets[sel]; return `<span class="trend-hover">${fmtMoney(b.inc-b.exp)}</span> <span class="trend-period">${b.label}</span>`; }
   const inc = m.buckets.reduce((s,b)=>s+b.inc,0), exp = m.buckets.reduce((s,b)=>s+b.exp,0), net = inc-exp;
-  return `<span class="${net<0?'down':'up'}">${net>=0?'▲':'▼'} ${net>=0?'+':'−'}${fmtMoney(Math.abs(net))}</span> <span class="trend-period">balance en ${BARS_OPTIONS.find(o=>o.key===m.key).phrase}</span>`;
+  return `<span class="${net<0?'down':'up'}">${net>=0?'▲':'▼'} ${net>=0?'+':'−'}${fmtMoney(Math.abs(net))}</span> <span class="trend-period">balance en ${periodOption(BARS_OPTIONS, m.key).phrase}</span>`;
 }
 function renderBarsLegend(sel){
   const el = document.getElementById('bars-legend'); if(!el || !barsModel) return;
@@ -1978,7 +2005,7 @@ function renderBarsChart(){
   const short = b => buckets.mode==='day' ? fmtDate(b.id) : cap(new Date(b.id+'-01T00:00:00').toLocaleDateString('es-ES',{month:'short', year:'2-digit'}));
   document.getElementById('bars-head').innerHTML = barsHead(null);
   document.getElementById('bars-info').innerHTML = `<span>${short(buckets[0])}</span><span>${short(buckets[buckets.length-1])}</span>`;
-  document.getElementById('bars-chips').innerHTML = BARS_OPTIONS.map(o=>`<button type="button" class="date-chip${o.key===key?' active':''}" data-bars-key="${o.key}">${o.label}</button>`).join('');
+  document.getElementById('bars-chips').innerHTML = chartChipsHtml('bars', BARS_OPTIONS, key, 'data-bars-key');
   renderBarsLegend(null);
 }
 function barsScrub(e){
@@ -2012,6 +2039,7 @@ function setupBarsChart(){
   document.addEventListener('click', (e)=>{
     const b = e.target.closest('[data-bars-key]'); if(!b) return;
     try{ localStorage.setItem('libro_bars_key', b.dataset.barsKey); }catch(err){}
+    chartMore.bars = false;
     renderBarsChart();
   });
   let rt; window.addEventListener('resize', ()=>{ clearTimeout(rt); rt = setTimeout(renderBarsChart, 150); });
@@ -4277,7 +4305,13 @@ document.addEventListener('click', (e)=>{
   const b = e.target.closest('[data-trend-days]');
   if(!b) return;
   try{ localStorage.setItem('libro_trend_days', b.dataset.trendDays); }catch(err){}
+  chartMore.trend = false;
   renderBalanceTrend();
+});
+document.addEventListener('click', (e)=>{   // "Más ▾" / "Menos ▴" de los tres gráficos
+  const m = e.target.closest('[data-chart-more]'); if(!m) return;
+  const kind = m.dataset.chartMore; chartMore[kind] = !chartMore[kind];
+  ({trend:renderBalanceTrend, nw:renderNetChart, bars:renderBarsChart})[kind]();
 });
 setupTrendScrub();
 function setupSplit(){

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'libro-finanzas-v52';
+const CACHE_NAME = 'libro-finanzas-v53';
 const ASSETS = [
   './',
   './index.html',
