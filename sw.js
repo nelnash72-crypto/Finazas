@@ -1,4 +1,4 @@
-const CACHE_NAME = 'libro-finanzas-v53';
+const CACHE_NAME = 'libro-finanzas-v57';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,8 @@ const ASSETS = [
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/apple-touch-icon.png'
+  './icons/apple-touch-icon.png',
+  './fonts/TwemojiCountryFlags.woff2'
 ];
 
 self.addEventListener('install', (event) => {

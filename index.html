@@ -56,105 +56,17 @@
       </div>
 
       <div class="card">
-        <div class="section-title" id="tx-form-title">Añadir movimiento</div>
-        <div class="type-toggle" style="margin-bottom:14px;" id="tx-type-toggle">
-          <button type="button" class="type-btn active" data-type="expense">Gasto</button>
-          <button type="button" class="type-btn" data-type="income">Ingreso</button>
-          <button type="button" class="type-btn" data-type="transfer">Transferencia</button>
-        </div>
-
-        <form id="tx-form">
-          <div id="tx-fields-normal">
-            <div class="form-grid">
-              <div class="field"><label>Importe</label><input type="number" id="tx-amount" step="0.01" min="0" placeholder="0,00" inputmode="decimal"></div>
-              <div class="field"><label>Cuenta</label><select id="tx-account"></select></div>
-              <div class="field qk-wide" id="tx-split-field" style="display:none;">
-        <div class="split-row"><div><div class="settings-label" style="font-size:13.5px;">Fraccionar este pago</div><div class="settings-desc" style="margin-top:2px;">En cuotas, con tu tarjeta</div></div><label class="switch"><input type="checkbox" id="tx-split-toggle"><span class="switch-slider"></span></label></div>
-        <div id="tx-split-body" style="display:none; margin-top:10px;">
-          <div class="date-chip-row" style="margin:0 0 10px;">
-            <button type="button" class="date-chip" data-split-n="3" data-split-target="tx">3</button>
-            <button type="button" class="date-chip" data-split-n="6" data-split-target="tx">6</button>
-            <button type="button" class="date-chip" data-split-n="12" data-split-target="tx">12</button>
-            <button type="button" class="date-chip" data-split-n="24" data-split-target="tx">24</button>
-          </div>
-          <div class="form-grid">
-            <div class="field"><label>Cuotas</label><input type="number" id="tx-split-n" min="2" step="1" inputmode="numeric" placeholder="Ej. 12"></div>
-            <div class="field"><label>Cuota real <span class="muted">opcional</span></label><input type="number" id="tx-split-real" min="0" step="0.01" inputmode="decimal" placeholder="Si hay intereses"></div>
-          </div>
-          <div class="form-grid" style="margin-top:10px;">
-            <div class="field"><label>Cuotas al inicio <span class="muted">opcional</span></label><input type="number" id="tx-split-initial" min="1" step="1" inputmode="numeric" placeholder="Ej. 2"></div>
-            <div class="field"><label>Luego, el día <span class="muted">opcional</span></label><input type="number" id="tx-split-day" min="1" max="31" step="1" inputmode="numeric" placeholder="Ej. 27"></div>
-          </div>
-          <div class="stat-sub" id="tx-split-hint" style="margin-top:8px; line-height:1.5;"></div>
-        </div>
-      </div>
-              <div class="field qk-wide"><label>Categoría</label><select id="tx-category"></select></div>
-              <div class="field qk-wide"><label>Fecha</label>
-                <div class="date-chip-row qk-date-row" style="margin:0;">
-                  <div id="tx-date-chips" style="display:contents;"></div>
-                  <label class="date-cal-btn" id="tx-date-cal" title="Elegir otra fecha">
-                    <span id="tx-date-cal-label">📅</span>
-                    <input type="date" id="tx-date">
-                  </label>
-                </div>
-              </div>
-              <div class="field qk-wide" id="tx-subcategory-field" style="display:none;"><label>Subcategoría</label><select id="tx-subcategory"></select></div>
-              <div class="field qk-wide"><label>Deuda relacionada <span class="muted">opcional</span></label><select id="tx-debt"></select></div>
-              <div class="field qk-wide" id="tx-debt-mode-field" style="display:none;"><label>Tipo de movimiento con la deuda</label>
-                <div class="type-toggle" id="tx-debt-mode-toggle" style="max-width:280px;">
-                  <button type="button" class="type-btn active" data-debtmode="payment" disabled>Pago/abono</button>
-                  <button type="button" class="type-btn" data-debtmode="loan" disabled>Préstamo nuevo (suma)</button>
-                </div>
-              </div>
-              <div class="field qk-wide" id="tx-debt-newperson-field" style="display:none;"><label>Nombre de la persona</label><input type="text" id="tx-debt-newperson" placeholder="Nombre"></div>
-              <div class="field qk-wide"><label>Nota</label><input type="text" id="tx-note" placeholder="Opcional"></div>
+        <div class="mov-bar">
+          <input type="text" id="filter-search" placeholder="Buscar…">
+          <button type="button" class="btn-secondary btn-sm" id="mov-filter-btn">Filtrar</button>
+          <div class="mov-menu-wrap">
+            <button type="button" class="btn-secondary btn-sm" id="mov-menu-btn" title="Más opciones" aria-label="Más opciones">⋯</button>
+            <div class="mov-menu" id="mov-menu" style="display:none;">
+              <button type="button" class="btn-secondary btn-sm" id="sel-toggle">Seleccionar</button>
             </div>
           </div>
-          <div id="tx-fields-transfer" style="display:none;">
-            <div class="form-grid">
-              <div class="field"><label>Importe enviado</label><input type="number" id="tr-amount-from" step="0.01" min="0" placeholder="0,00" inputmode="decimal"></div>
-              <div class="field"><label>Importe recibido</label><input type="number" id="tr-amount-to" step="0.01" min="0" placeholder="0,00" inputmode="decimal"></div>
-              <div class="field"><label>Cuenta origen</label><select id="tr-from"></select></div>
-              <div class="field"><label>Cuenta destino</label><select id="tr-to"></select></div>
-              <div class="field qk-wide"><label>Fecha</label>
-                <div class="date-chip-row qk-date-row" style="margin:0;">
-                  <div id="tr-date-chips" style="display:contents;"></div>
-                  <label class="date-cal-btn" id="tr-date-cal" title="Elegir otra fecha">
-                    <span id="tr-date-cal-label">📅</span>
-                    <input type="date" id="tr-date">
-                  </label>
-                </div>
-              </div>
-              <div class="field qk-wide"><label>Categoría <span class="muted">opcional</span></label><select id="tr-category"><option value="">Sin categoría</option></select></div>
-              <div class="field qk-wide"><label>Nota</label><input type="text" id="tr-note" placeholder="Opcional"></div>
-            </div>
-          </div>
-          <button type="submit" class="btn-primary" id="tx-submit-btn">Guardar movimiento</button>
-          <button type="button" class="btn-secondary" id="tx-cancel-edit" style="display:none; margin-top:16px; margin-left:8px;">Cancelar edición</button>
-        </form>
-      </div>
-
-      <div class="card">
-        <div class="section-title">Historial</div>
-        <div class="period-bar" id="mov-period"></div>
-        <div class="date-chip-row" id="mov-quick" style="margin:0 0 12px;"></div>
-        <div class="filters">
-          <select id="filter-account"><option value="all">Todas las cuentas</option></select>
-          <select id="filter-type">
-            <option value="all">Todos</option>
-            <option value="income">Ingresos</option>
-            <option value="expense">Gastos</option>
-            <option value="transfer">Transferencias</option>
-          </select>
-          <select id="filter-category"><option value="all">Todas las categorías</option></select>
-          <input type="text" id="filter-search" placeholder="Buscar por nota o categoría..." style="border:1px solid var(--rule-strong); border-radius:7px; padding:8px 10px; font-size:13.5px; flex:1; min-width:180px;">
         </div>
-        <div class="filters" id="mov-tools">
-          <input type="number" id="filter-min" min="0" step="0.01" inputmode="decimal" placeholder="Monto desde">
-          <input type="number" id="filter-max" min="0" step="0.01" inputmode="decimal" placeholder="Hasta">
-          <select id="filter-group"><option value="date">Agrupar: por fecha</option><option value="category">Agrupar: por categoría</option></select>
-          <button type="button" class="btn-secondary btn-sm" id="sel-toggle">Seleccionar</button>
-        </div>
+        <div class="mov-chips" id="mov-chips"></div>
         <div class="stat-sub" id="mov-summary" style="margin-bottom:10px;"></div>
         <div class="sel-bar" id="sel-bar" style="display:none;">
           <div class="sel-count" id="sel-count"></div>
@@ -166,6 +78,7 @@
           </div>
         </div>
         <div class="ledger" id="tx-list"></div>
+        <button type="button" class="btn-secondary mov-more" id="mov-more" style="display:none;">Ver más</button>
         <div id="search-extra-results"></div>
       </div>
     </section>
@@ -482,6 +395,38 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="mov-filter-overlay" style="display:none;">
+  <div class="modal-panel">
+    <div class="modal-header" style="margin-bottom:12px;">
+      <div class="section-title" style="margin-bottom:0;">Filtrar movimientos</div>
+      <button type="button" class="icon-btn" id="mov-filter-close" title="Cerrar">✕</button>
+    </div>
+    <div class="mov-filter-body">
+      <div class="period-bar" id="mov-period"></div>
+      <div class="date-chip-row" id="mov-quick" style="margin:0 0 12px;"></div>
+      <div class="filters">
+        <select id="filter-account"><option value="all">Todas las cuentas</option></select>
+        <select id="filter-type">
+          <option value="all">Todos</option>
+          <option value="income">Ingresos</option>
+          <option value="expense">Gastos</option>
+          <option value="transfer">Transferencias</option>
+        </select>
+        <select id="filter-category"><option value="all">Todas las categorías</option></select>
+      </div>
+      <div class="filters" id="mov-tools">
+        <input type="number" id="filter-min" min="0" step="0.01" inputmode="decimal" placeholder="Monto desde">
+        <input type="number" id="filter-max" min="0" step="0.01" inputmode="decimal" placeholder="Hasta">
+        <select id="filter-group"><option value="date">Agrupar: por fecha</option><option value="category">Agrupar: por categoría</option></select>
+      </div>
+    </div>
+    <div class="mov-filter-actions">
+      <button type="button" class="btn-secondary" id="mov-filter-clear">Limpiar</button>
+      <button type="button" class="btn-primary" id="mov-filter-apply">Aplicar</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="cats-overlay" style="display:none;">
   <div class="modal-panel">
     <div class="modal-header">
@@ -544,7 +489,7 @@
 <div class="modal-overlay" id="quick-add-overlay" style="display:none;">
   <div class="modal-panel">
     <div class="modal-header">
-      <div class="section-title" style="margin-bottom:0;">Añadir rápido</div>
+      <div class="section-title" id="qk-title" style="margin-bottom:0;">Añadir</div>
       <div class="qk-head-actions">
         <button type="submit" form="qk-form" class="qk-save-mini" id="qk-save-mini" title="Guardar">✓ Listo</button>
         <button class="icon-btn" id="quick-add-close" title="Cerrar">✕</button>
@@ -586,7 +531,7 @@
         <div class="field"><label>Importe recibido</label><input type="number" id="qk-tr-amount-to" step="0.01" min="0" placeholder="0,00" inputmode="decimal"></div>
         <div class="field"><label>Cuenta origen</label><select id="qk-tr-from"></select></div>
         <div class="field"><label>Cuenta destino</label><select id="qk-tr-to"></select></div>
-        <div class="field qk-wide"><label>Categoría <span class="muted">opcional</span></label><select id="qk-tr-category"><option value="">Sin categoría</option></select></div>
+        <div class="field qk-wide"><label>Categoría <span class="muted">opcional</span></label><div id="qk-tr-category-grid" class="cat-grid"></div><select id="qk-tr-category" style="display:none;"><option value="">Sin categoría</option></select></div>
       </div>
       <div class="field" style="margin-bottom:12px;" id="qk-category-field">
         <label>Categoría</label>
@@ -614,7 +559,7 @@
       <div class="field" style="margin-top:12px;"><label>Nota</label><input type="text" id="qk-note" placeholder="Opcional"></div>
     </form>
     <div class="qk-footer">
-      <button type="submit" form="qk-form" class="btn-primary">Guardar</button>
+      <button type="submit" form="qk-form" class="btn-primary" id="qk-submit-btn">Guardar</button>
     </div>
   </div>
 </div>

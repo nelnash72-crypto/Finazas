@@ -25,7 +25,7 @@
    24. Rendering: Presupuestos
    25. Informe: tendencias por periodo y categoría
    26. Rendering: Más (metas, recurrentes, recordatorios, deudas, compras a plazos)
-   27. Fraccionar un gasto de tarjeta en cuotas (p = 'qk' Añadir rápido, 'tx' Movimientos)
+   27. Fraccionar un gasto de tarjeta en cuotas (p = 'qk', Añadir)
    28. Events: ciclos, recurrentes, recordatorios, deudas y compras a plazos
    29. Rendering: Ajustes
    30. Global render
@@ -153,17 +153,15 @@ let state = {
   accounts:[], categories:[], transactions:[], transfers:[], budgets:{},
   baseCurrency:'EUR', rateOverrides:{},
   showHiddenAccts:false,
-  txType:'expense',
   qkType:'expense',
-  txDebtMode:'payment',
   qkDebtMode:'payment',
   lastAccountId:null,
   recDebtMode:'payment',
   goals:[], recurring:[], reminders:[], debts:[], installments:[], shortcuts:[],
-  lastBackupDate:null, backupReminderShown:false, editingTxId:null, editingTransferId:null, accentColor:'#A5842E', darkMode:false, textScale:100, iconPickerTarget:null, generalBudget:0,
+  lastBackupDate:null, backupReminderShown:false, qkEditTxId:null, qkEditTrId:null, accentColor:'#A5842E', darkMode:false, textScale:100, iconPickerTarget:null, generalBudget:0,
   finStartDay:12, useFinMonth:false, defaultCountry:'España', countryFilter:'',
   resumenPeriod:{mode:'month', ref:todayISO()},
-  movPeriod:{mode:'month', ref:todayISO()},
+  movPeriod:{mode:'all', ref:todayISO()},
   movGroup:'date', selMode:false, sel:new Set(), collapsedCats:new Set(),
 };
 
@@ -854,6 +852,12 @@ function chartEdgeLabels(key){   // etiquetas bajo el gráfico: [izquierda, dere
   if(/^y\d{4}$/.test(key)) return ['Inicio de '+key.slice(1), 'Fin de '+key.slice(1)];
   return [null, 'Hoy'];
 }
+function lastActivityDate(){
+  let last = todayISO();
+  state.transactions.forEach(t=>{ if(t.date && t.date > last) last = t.date; });
+  (state.transfers||[]).forEach(t=>{ if(t.date && t.date > last) last = t.date; });
+  return last;
+}
 function firstActivityDate(){
   let first = todayISO();
   state.transactions.forEach(t=>{ if(t.date && t.date < first) first = t.date; });
@@ -998,6 +1002,7 @@ async function setUseFinMonth(on){
   try{ await idb.put('settings', {key:'useFinMonth', value:state.useFinMonth}); }catch(e){}
 }
 function periodRange(period){
+  if(period.mode === 'all') return {start: firstActivityDate(), end: lastActivityDate()};   // v54: todo el historial (incluye fechas futuras)
   if(period.mode === 'fmonth') return finMonthRange(period.ref);
   if(period.mode === 'range'){
     return {start: period.start || todayISO(), end: period.end || todayISO()};
@@ -1011,6 +1016,7 @@ function periodRange(period){
   return {start: toISO(s), end: toISO(e)};
 }
 function periodLabel(period){
+  if(period.mode==='all') return 'Todo el historial';
   if(period.mode==='range') return period.start + ' – ' + period.end;
   if(period.mode==='fmonth'){ const r = finMonthRange(period.ref); const f = x=>new Date(x+'T00:00:00').toLocaleDateString('es-ES',{day:'2-digit',month:'short'}); return f(r.start)+' – '+f(r.end)+' '+r.end.slice(0,4); }
   const ref = new Date(period.ref + "T00:00:00");
@@ -1020,6 +1026,7 @@ function periodLabel(period){
   return String(ref.getFullYear());
 }
 function navigatePeriod(period, dir){
+  if(period.mode==='all') return period;
   if(period.mode==='range') return period;
   const ref = new Date(period.ref + "T00:00:00");
   if(period.mode==='day') ref.setDate(ref.getDate()+dir);
@@ -1042,7 +1049,9 @@ function renderPeriodBar(containerId, periodKey, onChange){
     <div class="period-modes">${modes.map(([m,l])=>`<button class="pm-btn ${(period.mode===m || (m==='month' && period.mode==='fmonth'))?'active':''}" data-mode="${m}">${m==='month' && state.useFinMonth ? 'Mes fin.' : l}</button>`).join('')}</div>
     ${period.mode==='range'
       ? `<div class="range-inputs"><input type="date" id="${containerId}-start" value="${period.start||todayISO()}"><span style="color:var(--text-faint)">–</span><input type="date" id="${containerId}-end" value="${period.end||todayISO()}"></div>`
-      : `<div class="period-nav"><button class="pn-btn" data-nav="-1">‹</button><div class="period-label">${periodLabel(period)}</div><button class="pn-btn" data-nav="1">›</button></div>`
+      : (period.mode==='all'
+        ? `<div class="period-nav"><div class="period-label">${periodLabel(period)}</div></div>`
+        : `<div class="period-nav"><button class="pn-btn" data-nav="-1">‹</button><div class="period-label">${periodLabel(period)}</div><button class="pn-btn" data-nav="1">›</button></div>`)
     }
   `;
   el.querySelectorAll('.pm-btn').forEach(btn=>{
@@ -1343,6 +1352,28 @@ function cycleActionsHtml(r){
   return `${r.autoCharge ? '' : `<button type="button" class="btn-secondary btn-sm" data-cycle-pay="${r.id}">Registrar</button>`}
     <label class="date-cal-btn" title="${r.autoCharge?'Cambiar la fecha del próximo cobro':'Posponer / cambiar fecha'}" style="margin-left:0; display:inline-flex; vertical-align:middle;"><span>📅 ${r.autoCharge?'Cambiar fecha':'Posponer'}</span><input type="date" data-cycle-postpone="${r.id}" value="${cycleNextDue(r)}"></label>`;
 }
+/* ===== v57: banderas de países ===== */
+const COUNTRY_ISO = {
+  'espana':'ES','spain':'ES','ecuador':'EC','colombia':'CO','peru':'PE','mexico':'MX','argentina':'AR','chile':'CL','venezuela':'VE','bolivia':'BO','paraguay':'PY','uruguay':'UY',
+  'brasil':'BR','brazil':'BR','panama':'PA','costa rica':'CR','cuba':'CU','republica dominicana':'DO','guatemala':'GT','honduras':'HN','el salvador':'SV','nicaragua':'NI','puerto rico':'PR',
+  'estados unidos':'US','eeuu':'US','ee.uu.':'US','ee uu':'US','usa':'US','united states':'US','canada':'CA','francia':'FR','france':'FR','italia':'IT','italy':'IT',
+  'alemania':'DE','germany':'DE','portugal':'PT','reino unido':'GB','uk':'GB','inglaterra':'GB','united kingdom':'GB','irlanda':'IE','ireland':'IE','paises bajos':'NL','holanda':'NL','netherlands':'NL',
+  'belgica':'BE','belgium':'BE','suiza':'CH','switzerland':'CH','austria':'AT','suecia':'SE','sweden':'SE','noruega':'NO','norway':'NO','dinamarca':'DK','denmark':'DK','finlandia':'FI','finland':'FI',
+  'polonia':'PL','poland':'PL','rumania':'RO','romania':'RO','grecia':'GR','greece':'GR','turquia':'TR','turkey':'TR','marruecos':'MA','morocco':'MA','argelia':'DZ','tunez':'TN','egipto':'EG','egypt':'EG',
+  'sudafrica':'ZA','south africa':'ZA','china':'CN','japon':'JP','japan':'JP','corea del sur':'KR','south korea':'KR','india':'IN','tailandia':'TH','thailand':'TH','vietnam':'VN','filipinas':'PH','philippines':'PH',
+  'indonesia':'ID','malasia':'MY','malaysia':'MY','camboya':'KH','cambodia':'KH','laos':'LA','singapur':'SG','singapore':'SG','australia':'AU','nueva zelanda':'NZ','new zealand':'NZ',
+  'rusia':'RU','russia':'RU','ucrania':'UA','ukraine':'UA','andorra':'AD','luxemburgo':'LU','republica checa':'CZ','hungria':'HU','croacia':'HR','israel':'IL','emiratos arabes unidos':'AE','arabia saudita':'SA'
+};
+function countryFlag(name){
+  if(!name) return '';
+  const key = String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+  const iso = COUNTRY_ISO[key];
+  return iso ? String.fromCodePoint(...[...iso].map(ch=>0x1F1E6 + ch.charCodeAt(0) - 65)) : '';
+}
+function flagHtml(name){
+  const f = countryFlag(name);
+  return f ? `<span class="flag">${f}</span> ` : '';
+}
 /* Selector "Mes / Mes financiero": justo bajo el título del Resumen, siempre visible */
 function renderCountryRow(){
   const row = document.getElementById('country-selector');
@@ -1351,7 +1382,7 @@ function renderCountryRow(){
   if(countries.length + (hasNone?1:0) < 2){ row.style.display = 'none'; row.innerHTML = ''; return ''; }
   row.style.display = '';
   const f = activeCountryFilter();
-  const chip = (val, label)=>`<button type="button" class="pm-btn ${f===val?'active':''}" data-country="${escapeHtml(val)}">${escapeHtml(label)}</button>`;
+  const chip = (val, label, pre)=>`<button type="button" class="pm-btn ${f===val?'active':''}" data-country="${escapeHtml(val)}">${pre||''}${escapeHtml(label)}</button>`;
   let extra = '';
   if(f && f!==COUNTRY_NONE){
     const cur = countryCurrency(countryFilterLabel());
@@ -1362,7 +1393,7 @@ function renderCountryRow(){
       extra = `En ${cur}: gastos ${fmtMoney(t.exp, cur)} · ingresos ${fmtMoney(t.inc, cur)}`;
     }
   }
-  row.innerHTML = `<div class="period-modes">${chip('', 'Todos')}${countries.map(c=>chip(countryKey(c), c)).join('')}${hasNone?chip(COUNTRY_NONE, 'Sin país'):''}</div>`;
+  row.innerHTML = `<div class="period-modes">${chip('', 'Todos', '<span class="flag">🌍</span> ')}${countries.map(c=>chip(countryKey(c), c, flagHtml(c))).join('')}${hasNone?chip(COUNTRY_NONE, 'Sin país'):''}</div>`;
   row.querySelectorAll('[data-country]').forEach(b=> b.addEventListener('click', async ()=>{
     await setCountryFilter(b.dataset.country);
     renderAll();
@@ -1769,7 +1800,7 @@ function renderCashflow(){
     const name = g.country ? escapeHtml(g.country) : 'Sin país';
     const small = cur!==state.baseCurrency ? `<div class="stat-sub cf-country-base">≈ ${fmtMoney(tb.net, state.baseCurrency)} en ${state.baseCurrency}</div>` : '';
     const hint = g.country ? '' : `<div class="stat-sub">Asigna un país a estas cuentas para ordenarlas.${home ? ` <button type="button" class="btn-secondary btn-sm" data-cf-assign-country="1">Asignar ${escapeHtml(home)} a todas</button>` : ''}</div>`;
-    return `<div class="cf-country"><div class="cf-country-head"><div class="cf-country-name">${g.country?'🌍 ':'❔ '}${name} <span class="muted">· ${cur}</span></div><div class="cf-country-net ${t.net<0?'neg':'pos'}">${fmtMoney(t.net, cur)}</div></div>`
+    return `<div class="cf-country"><div class="cf-country-head"><div class="cf-country-name">${g.country?'🌍 ':'❔ '}${g.country?flagHtml(g.country):''}${name} <span class="muted">· ${cur}</span></div><div class="cf-country-net ${t.net<0?'neg':'pos'}">${fmtMoney(t.net, cur)}</div></div>`
       + `<div class="stat-sub">Comprometido ${fmtMoney(t.exp, cur)} · Ingresos ${fmtMoney(t.inc, cur)} · Neto ${fmtMoney(t.net, cur)}</div>${small}${hint}`
       + gItems.map(cashflowItemHtml).join('') + cashflowEstimateBlockHtml(gItems, gEsts, cur) + `</div>`;
   }).join('');
@@ -2858,10 +2889,11 @@ function itemBase(it){
   if(it.itemType==='transfer'){ const a = getAccount(it.fromAccountId); return toBase(it.fromAmount, a?a.currency:state.baseCurrency); }
   const a = getAccount(it.accountId); return toBase(it.amount, a?a.currency:state.baseCurrency);
 }
-function renderLedgerGrouped(container, items, selectable){
+function renderLedgerGrouped(container, items, selectable, allItems){
   container.innerHTML = '';
   const groups = new Map();
-  items.forEach(it=>{
+  const shownKeys = new Set(items.map(itemKey));
+  (allItems || items).forEach(it=>{
     const isTr = it.itemType==='transfer';
     const key = isTr ? 'transfer' : 'c'+it.categoryId;
     let g = groups.get(key);
@@ -2870,7 +2902,8 @@ function renderLedgerGrouped(container, items, selectable){
       g = {key, label: isTr ? '↔ Transferencias' : (cat ? catIcon(cat)+' '+escapeHtml(cat.name) : 'Sin categoría'), items:[], net:0};
       groups.set(key, g);
     }
-    g.items.push(it);
+    if(shownKeys.has(itemKey(it))) g.items.push(it);
+    g.count = (g.count||0) + 1;
     if(!isTr) g.net += it.kind==='income' ? itemBase(it) : -itemBase(it);
   });
   [...groups.values()].sort((a,b)=> Math.abs(b.net)-Math.abs(a.net) || b.items.length-a.items.length).forEach(g=>{
@@ -2878,7 +2911,7 @@ function renderLedgerGrouped(container, items, selectable){
     const head = document.createElement('div');
     head.className = 'cat-group-head';
     head.dataset.catGroup = g.key;
-    head.innerHTML = `<span>${collapsed?'▸':'▾'} ${g.label} <span class="muted">· ${g.items.length}</span></span><span class="cat-group-amt${g.key==='transfer'?'':(g.net<0?' neg':' pos')}">${g.key==='transfer'?'':fmtMoney(g.net)}</span>`;
+    head.innerHTML = `<span>${collapsed?'▸':'▾'} ${g.label} <span class="muted">· ${g.count}</span></span><span class="cat-group-amt${g.key==='transfer'?'':(g.net<0?' neg':' pos')}">${g.key==='transfer'?'':fmtMoney(g.net)}</span>`;
     container.appendChild(head);
     if(collapsed) return;
     let lastDate = null;
@@ -2895,19 +2928,19 @@ function renderLedgerGrouped(container, items, selectable){
 /* ================= Rendering: Movimientos ================= */
 function renderMovimientos(){
   populateAccountSelects();
-  populateCategorySelect(document.getElementById('tx-category'), state.txType);
-  populateSubcategorySelect();
-  populateDebtUnified('tx', state.txType, true);
   populateTransferCategorySelects();
 
-  document.getElementById('filter-account').innerHTML = '<option value="all">Todas las cuentas</option>' + sortedAccounts().map(a=>`<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+  const accSel = document.getElementById('filter-account'), catSel = document.getElementById('filter-category');
+  const prevAcc = accSel.value, prevCat = catSel.value;
+  accSel.innerHTML = '<option value="all">Todas las cuentas</option>' + sortedAccounts().map(a=>`<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
   const allCats = state.categories.map(c=>`<option value="${c.id}">${catIcon(c)} ${escapeHtml(c.name)} (${c.kind==='expense'?'gasto':'ingreso'})</option>`).join('');
-  document.getElementById('filter-category').innerHTML = '<option value="all">Todas las categorías</option>' + allCats;
+  catSel.innerHTML = '<option value="all">Todas las categorías</option>' + allCats;
+  if(prevAcc && [...accSel.options].some(o=>o.value===prevAcc)) accSel.value = prevAcc;
+  if(prevCat && [...catSel.options].some(o=>o.value===prevCat)) catSel.value = prevCat;
 
   renderPeriodBar('mov-period', 'movPeriod', renderMovimientos);
   renderMovQuick();
   filterAndRenderTx();
-  updateSplitHint('tx');
 }
 
 function preferredAccountId(){
@@ -2917,18 +2950,18 @@ function preferredAccountId(){
 function rememberAccount(id){
   if(!id) return;
   state.lastAccountId = id;
-  ['tx-account','qk-account'].forEach(sid=>{ const el=document.getElementById(sid); if(el) el.value = String(id); });
+  ['qk-account'].forEach(sid=>{ const el=document.getElementById(sid); if(el) el.value = String(id); });
   idb.put('settings', {key:'lastAccountId', value:id}).catch(()=>{});
 }
 function populateAccountSelects(){
   const opts = sortedAccounts().map(a=>`<option value="${a.id}">${escapeHtml(a.name)} — ${fmtMoney(accountBalance(a.id), a.currency)}</option>`).join('');
   const defaultId = preferredAccountId();
-  ['tx-account','tr-from','tr-to','qk-account','qk-tr-from','qk-tr-to'].forEach(id=>{
+  ['qk-account','qk-tr-from','qk-tr-to'].forEach(id=>{
     const sel = document.getElementById(id);
     const prev = sel.value;
     sel.innerHTML = opts;
     if(prev) sel.value = prev;
-    else if((id==='tx-account' || id==='qk-account') && defaultId) sel.value = defaultId;
+    else if(id==='qk-account' && defaultId) sel.value = defaultId;
   });
 }
 function populateCategorySelect(selectEl, kind){
@@ -2938,24 +2971,34 @@ function populateCategorySelect(selectEl, kind){
 function populateTransferCategorySelects(){
   const cats = sortedCategories('transfer');
   const opts = '<option value="">Sin categoría</option>' + cats.map(c=>`<option value="${c.id}">${catIcon(c)} ${escapeHtml(c.name)}</option>`).join('');
-  ['tr-category','qk-tr-category'].forEach(id=>{
+  ['qk-tr-category'].forEach(id=>{
     const sel = document.getElementById(id);
     if(!sel) return;
     const prev = sel.value;
     sel.innerHTML = opts;
     if(prev) sel.value = prev;
   });
+  renderQkTrCategoryGrid();
 }
-function populateSubcategorySelect(){
-  const catId = Number(document.getElementById('tx-category').value);
-  const cat = getCategory(catId);
-  const sel = document.getElementById('tx-subcategory');
-  const subs = (cat && cat.subcategories) ? cat.subcategories : [];
-  sel.innerHTML = '<option value="">Ninguna</option>' + subs.map(s=>`<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
-  sel.value = '';
-  document.getElementById('tx-subcategory-field').style.display = subs.length ? 'block' : 'none';
+/* v56: categoría de la transferencia con iconos (el select oculto guarda el valor) */
+function setQkTrCategory(v){
+  const sel = document.getElementById('qk-tr-category');
+  sel.value = v || '';
+  renderQkTrCategoryGrid();
 }
-
+function renderQkTrCategoryGrid(){
+  const grid = document.getElementById('qk-tr-category-grid');
+  if(!grid) return;
+  const cur = document.getElementById('qk-tr-category').value;
+  const item = (id, circle, label, color)=>{
+    const selected = String(id)===String(cur);
+    return `<button type="button" class="cat-grid-item ${selected?'selected':''}" data-qk-trcat-pick="${id}">
+      <span class="cat-grid-circle" style="background:${color}26; border-color:${selected?color:'transparent'};">${circle}</span>
+      <span class="cat-grid-label">${escapeHtml(label)}</span></button>`;
+  };
+  grid.innerHTML = item('', '∅', 'Sin categoría', '#8A8A8A') +
+    sortedCategories('transfer').map((c,i)=> item(c.id, catIcon(c), c.name, PALETTE[i % PALETTE.length])).join('');
+}
 function filterAndRenderTx(){
   const range = periodRange(state.movPeriod);
   const accVal = document.getElementById('filter-account').value;
@@ -2987,12 +3030,23 @@ function filterAndRenderTx(){
   if(!isNaN(minV)) list = list.filter(it => itemBase(it) >= minV - 0.005);
   if(!isNaN(maxV)) list = list.filter(it => itemBase(it) <= maxV + 0.005);
 
+  // v54: se muestran de 20 en 20; al cambiar búsqueda o filtros se vuelve a 20
+  const sig = JSON.stringify([accVal, typeVal, catVal, searchVal, minV, maxV, range.start, range.end, state.movGroup]);
+  if(sig !== state.movSig){ state.movSig = sig; state.movLimit = MOV_PAGE; }
+  const full = list, total = list.length;
+  list = list.slice(0, state.movLimit);
+  renderMovChips();
+
   const listEl = document.getElementById('tx-list');
   listEl.classList.toggle('sel-mode', state.selMode);
+  const moreBtn = document.getElementById('mov-more');
+  const rest = total - list.length;
+  moreBtn.style.display = rest > 0 ? '' : 'none';
+  moreBtn.textContent = rest > 0 ? `Ver más (${rest} más)` : 'Ver más';
   if(list.length===0){
     listEl.innerHTML = '<div class="empty-note">No hay movimientos que coincidan con estos filtros.</div>';
   } else if(state.movGroup==='category'){
-    renderLedgerGrouped(listEl, list, true);
+    renderLedgerGrouped(listEl, list, true, full);
   } else {
     renderLedgerList(listEl, list, true);
   }
@@ -3003,11 +3057,63 @@ function filterAndRenderTx(){
   const sumEl = document.getElementById('mov-summary');
   if(sumEl){
     let inc = 0, exp = 0;
-    list.forEach(it=>{ if(it.itemType==='transfer') return; if(it.kind==='income') inc += itemBase(it); else exp += itemBase(it); });
-    sumEl.innerHTML = list.length ? `${list.length} movimiento${list.length===1?'':'s'} · Ingresos <strong class="pos">${fmtMoney(inc)}</strong> · Gastos <strong class="neg">${fmtMoney(exp)}</strong> · Neto <strong>${fmtMoney(inc-exp)}</strong>${activeCountryFilter() ? ` · País: <strong>${escapeHtml(countryFilterLabel())}</strong>` : ''}` : '';
+    full.forEach(it=>{ if(it.itemType==='transfer') return; if(it.kind==='income') inc += itemBase(it); else exp += itemBase(it); });
+    sumEl.innerHTML = total ? `${total} movimiento${total===1?'':'s'} · Ingresos <strong class="pos">${fmtMoney(inc)}</strong> · Gastos <strong class="neg">${fmtMoney(exp)}</strong> · Neto <strong>${fmtMoney(inc-exp)}</strong>${activeCountryFilter() ? ` · País: <strong>${escapeHtml(countryFilterLabel())}</strong>` : ''}` : '';
   }
   renderSelBar();
   renderSearchExtras(searchVal);
+}
+
+/* ===== v54: filtros activos (contador en "Filtrar" + chips quitables) ===== */
+const MOV_PAGE = 20;
+function movActiveFilters(){
+  const out = [];
+  const accV = document.getElementById('filter-account').value;
+  if(accV !== 'all'){ const a = getAccount(Number(accV)); out.push({key:'account', label: a ? a.name : 'Cuenta'}); }
+  const tyV = document.getElementById('filter-type').value;
+  if(tyV !== 'all') out.push({key:'type', label: tyV==='income' ? 'Ingresos' : (tyV==='expense' ? 'Gastos' : 'Transferencias')});
+  const catV = document.getElementById('filter-category').value;
+  if(catV !== 'all'){ const c = getCategory(Number(catV)); out.push({key:'category', label: c ? c.name : 'Categoría'}); }
+  const cur = periodRange(state.movPeriod), all = periodRange(movQuickPeriod('all'));
+  if(cur.start!==all.start || cur.end!==all.end) out.push({key:'period', label: periodLabel(state.movPeriod)});
+  const mn = document.getElementById('filter-min').value, mx = document.getElementById('filter-max').value;
+  if(mn !== '' && !isNaN(parseFloat(mn))) out.push({key:'min', label:'Desde '+mn});
+  if(mx !== '' && !isNaN(parseFloat(mx))) out.push({key:'max', label:'Hasta '+mx});
+  if(state.movGroup==='category') out.push({key:'group', label:'Por categoría'});
+  return out;
+}
+function renderMovChips(){
+  const f = movActiveFilters();
+  const btn = document.getElementById('mov-filter-btn');
+  btn.textContent = f.length ? `Filtrar · ${f.length}` : 'Filtrar';
+  btn.classList.toggle('active', f.length>0);
+  document.getElementById('mov-chips').innerHTML = f.map(x=>`<span class="mov-chip">${escapeHtml(x.label)}<button type="button" data-clear-filter="${x.key}" aria-label="Quitar filtro">✕</button></span>`).join('');
+}
+function clearMovFilter(key){
+  const set = (id,v)=>{ document.getElementById(id).value = v; };
+  if(key==='account') set('filter-account','all');
+  else if(key==='type') set('filter-type','all');
+  else if(key==='category') set('filter-category','all');
+  else if(key==='min') set('filter-min','');
+  else if(key==='max') set('filter-max','');
+  else if(key==='group'){ state.movGroup = 'date'; set('filter-group','date'); }
+  else if(key==='period'){ state.movPeriod = movQuickPeriod('all'); renderMovimientos(); return; }
+  filterAndRenderTx();
+}
+function clearAllMovFilters(){
+  document.getElementById('filter-account').value='all'; document.getElementById('filter-type').value='all'; document.getElementById('filter-category').value='all';
+  document.getElementById('filter-min').value=''; document.getElementById('filter-max').value='';
+  state.movGroup='date'; document.getElementById('filter-group').value='date';
+  state.movPeriod = movQuickPeriod('all');
+  renderMovimientos();
+}
+function openMovFilter(){
+  document.getElementById('mov-filter-overlay').style.display = 'flex';
+  pushOverlayState();
+}
+function closeMovFilter(){
+  const ov = document.getElementById('mov-filter-overlay');
+  if(ov.style.display==='flex'){ ov.style.display = 'none'; history.back(); }
 }
 
 /* ===== Atajos de periodo (siempre con "Mes actual" junto a "30 días") ===== */
@@ -3020,7 +3126,7 @@ function movQuickPeriod(key){
     const d = new Date(t+'T00:00:00'); d.setDate(d.getDate() - (Number(key)-1));
     return {mode:'range', start:toISO(d), end:t};
   }
-  return {mode:'range', start:firstActivityDate(), end:t};
+  return {mode:'all', ref:t};
 }
 function renderMovQuick(){
   const el = document.getElementById('mov-quick'); if(!el) return;
@@ -3079,7 +3185,26 @@ function setupSelection(){
   ['filter-min','filter-max'].forEach(id=> document.getElementById(id).addEventListener('input', filterAndRenderTx));
   document.getElementById('filter-group').addEventListener('change', (e)=>{ state.movGroup = e.target.value; filterAndRenderTx(); });
   document.getElementById('sel-toggle').addEventListener('click', ()=>{
-    state.selMode = !state.selMode; state.sel.clear(); filterAndRenderTx();
+    state.selMode = !state.selMode; state.sel.clear();
+    document.getElementById('mov-menu').style.display = 'none';
+    filterAndRenderTx();
+  });
+  document.getElementById('mov-menu-btn').addEventListener('click', (e)=>{
+    e.stopPropagation();
+    const m = document.getElementById('mov-menu'); m.style.display = m.style.display==='none' ? 'block' : 'none';
+  });
+  document.addEventListener('click', (e)=>{
+    const m = document.getElementById('mov-menu');
+    if(m && m.style.display!=='none' && !e.target.closest('.mov-menu-wrap')) m.style.display = 'none';
+  });
+  document.getElementById('mov-more').addEventListener('click', ()=>{ state.movLimit = (state.movLimit||MOV_PAGE) + MOV_PAGE; filterAndRenderTx(); });
+  document.getElementById('mov-filter-btn').addEventListener('click', openMovFilter);
+  document.getElementById('mov-filter-apply').addEventListener('click', closeMovFilter);
+  document.getElementById('mov-filter-close').addEventListener('click', closeMovFilter);
+  document.getElementById('mov-filter-clear').addEventListener('click', clearAllMovFilters);
+  document.getElementById('mov-filter-overlay').addEventListener('click', (e)=>{ if(e.target.id==='mov-filter-overlay') closeMovFilter(); });
+  document.getElementById('mov-chips').addEventListener('click', (e)=>{
+    const b = e.target.closest('[data-clear-filter]'); if(b) clearMovFilter(b.dataset.clearFilter);
   });
   document.getElementById('sel-all').addEventListener('click', ()=>{
     const all = state.visibleKeys || [];
@@ -4176,15 +4301,14 @@ function setupGoals(){
   });
 }
 
-/* ===== Fraccionar un gasto de tarjeta en cuotas (p = 'qk' Añadir rápido, 'tx' Movimientos) ===== */
+/* ===== Fraccionar un gasto de tarjeta en cuotas (p = 'qk', Añadir) ===== */
 function splitAccount(p){
   const sel = document.getElementById(p+'-account');
   return sel ? getAccount(Number(sel.value)) : null;
 }
 function splitAvailable(p){
-  const kind = p==='qk' ? state.qkType : state.txType;
-  if(kind!=='expense') return false;
-  if(p==='tx' && state.editingTxId) return false;
+  if(state.qkType!=='expense') return false;
+  if(qkEditing()) return false;   // editar no admite fraccionar
   const a = splitAccount(p);
   return !!a && a.type==='tarjeta_credito';
 }
@@ -4315,7 +4439,7 @@ document.addEventListener('click', (e)=>{   // "Más ▾" / "Menos ▴" de los t
 });
 setupTrendScrub();
 function setupSplit(){
-  ['qk','tx'].forEach(p=>{
+  ['qk'].forEach(p=>{
     const refresh = ()=> updateSplitHint(p);
     document.getElementById(p+'-account').addEventListener('change', refresh);
     document.getElementById(p+'-split-toggle').addEventListener('change', refresh);
@@ -4922,6 +5046,7 @@ function setupNav(){
     const ipk = document.getElementById('icon-picker-overlay'), cats = document.getElementById('cats-overlay');
     if(ipk && cats && ipk.style.display==='flex' && cats.style.display==='flex'){ ipk.style.display = 'none'; return; }   // selector de iconos sobre Categorías: cierra solo el selector
     closeAllOverlays();
+    resetQkEdit();
     const view = (e.state && e.state.view) || 'resumen';
     switchToView(view, false);
   });
@@ -4945,168 +5070,76 @@ function setupNav(){
   });
 }
 
-/* ================= Events: transactions form ================= */
-function setupTxForm(){
-  document.getElementById('tx-type-toggle').querySelectorAll('.type-btn').forEach(btn=>{
-    btn.addEventListener('click', ()=>{
-      document.querySelectorAll('#tx-type-toggle .type-btn').forEach(b=>b.classList.remove('active'));
-      btn.classList.add('active');
-      state.txType = btn.dataset.type;
-      const isTransfer = state.txType === 'transfer';
-      document.getElementById('tx-fields-normal').style.display = isTransfer ? 'none' : 'block';
-      document.getElementById('tx-fields-transfer').style.display = isTransfer ? 'block' : 'none';
-      if(!isTransfer){ populateCategorySelect(document.getElementById('tx-category'), state.txType); populateSubcategorySelect(); populateDebtUnified('tx', state.txType, false); }
-    });
+/* ================= Editar movimientos: se hace dentro de "Añadir" (v55) ================= */
+function qkEditing(){ return !!(state.qkEditTxId || state.qkEditTrId); }
+function setQkTypeButtons(allowed){
+  document.querySelectorAll('#qk-type-toggle .type-btn').forEach(b=>{
+    b.style.display = (!allowed || allowed.includes(b.dataset.type)) ? '' : 'none';
+    b.classList.toggle('active', b.dataset.type===state.qkType);
   });
-
-  document.getElementById('tx-debt').addEventListener('change', ()=> updateDebtUI('tx'));
-
-  document.getElementById('tx-category').addEventListener('change', populateSubcategorySelect);
-  setDateValue('tx', todayISO());
-  setDateValue('tr', todayISO());
-  ['tx','tr'].forEach(p=> document.getElementById(p+'-date').addEventListener('change', ()=> renderDateChips(p)));
-
-  document.getElementById('tr-from').addEventListener('change', updateTransferSuggestion);
-  document.getElementById('tr-to').addEventListener('change', updateTransferSuggestion);
-  document.getElementById('tr-amount-from').addEventListener('input', updateTransferSuggestion);
-
-  document.getElementById('tx-form').addEventListener('submit', async (e)=>{
-    e.preventDefault();
-    if(state.accounts.length===0){ toast('Añade primero una cuenta en la pestaña Cuentas'); return; }
-    if(state.txType === 'transfer'){
-      const fromId = Number(document.getElementById('tr-from').value);
-      const toId = Number(document.getElementById('tr-to').value);
-      const fromAmount = parseFloat(document.getElementById('tr-amount-from').value);
-      const toAmount = parseFloat(document.getElementById('tr-amount-to').value);
-      if(!fromId || !toId || fromId===toId){ toast('Elige dos cuentas distintas'); return; }
-      if(!fromAmount || fromAmount<=0 || !toAmount || toAmount<=0){ toast('Introduce importes válidos'); return; }
-      const catVal = document.getElementById('tr-category').value;
-      const trData = {fromAccountId:fromId, toAccountId:toId, fromAmount, toAmount, date:document.getElementById('tr-date').value, note:document.getElementById('tr-note').value.trim(), categoryId: catVal ? Number(catVal) : null};
-      if(state.editingTransferId){
-        trData.id = state.editingTransferId;
-        await idb.put('transfers', trData);
-        await loadAll(); renderAll();
-        exitEditMode();
-        toast('Transferencia actualizada');
-      } else {
-        await idb.put('transfers', trData);
-        await loadAll(); renderAll();
-        document.getElementById('tr-amount-from').value=''; document.getElementById('tr-amount-to').value=''; document.getElementById('tr-note').value=''; document.getElementById('tr-category').value='';
-        toast('Transferencia guardada');
-      }
-    } else {
-      const amount = parseFloat(document.getElementById('tx-amount').value);
-      if(!amount || amount<=0){ toast('Introduce un importe válido'); return; }
-      if(splitActive('tx')){
-        const accId = Number(document.getElementById('tx-account').value);
-        const res = await createSplitPlan('tx', accId, Number(document.getElementById('tx-category').value), document.getElementById('tx-subcategory').value, document.getElementById('tx-date').value || todayISO(), document.getElementById('tx-note').value.trim());
-        if(!res) return;
-        document.getElementById('tx-amount').value=''; document.getElementById('tx-note').value='';
-        resetSplit('tx');
-        rememberAccount(accId);
-        return;
-      }
-      const debtIdVal = document.getElementById('tx-debt').value;
-      const debtEffect = state.txDebtMode;
-      if(debtIdVal==='__new__' && !document.getElementById('tx-debt-newperson').value.trim()){ toast('Escribe el nombre de la persona'); return; }
-      const t = {
-        accountId: Number(document.getElementById('tx-account').value),
-        kind: state.txType,
-        amount,
-        categoryId: Number(document.getElementById('tx-category').value),
-        subcategory: document.getElementById('tx-subcategory').value,
-        date: document.getElementById('tx-date').value,
-        note: document.getElementById('tx-note').value.trim(),
-        debtId: (debtIdVal && debtIdVal!=='__new__') ? Number(debtIdVal) : null,
-        debtEffect: debtIdVal ? debtEffect : null
-      };
-      if(debtIdVal==='__new__'){
-        t.debtId = await findOrCreateDebtFor(document.getElementById('tx-debt-newperson').value, loanDirectionForKind(t.kind));
-        t.debtEffect = 'loan';
-      }
-      if(state.editingTxId){
-        const oldTx = state.transactions.find(tx=>tx.id===state.editingTxId);
-        t.id = state.editingTxId;
-        await idb.put('transactions', t);
-        if(oldTx && oldTx.debtId) await revertDebtEffect(oldTx.debtId, oldTx.debtEffect, oldTx.amount);
-        if(t.debtId && t.debtEffect) await applyDebtEffect(t.debtId, t.debtEffect, t.amount);
-        await loadAll(); renderAll();
-        exitEditMode();
-        toast('Movimiento actualizado');
-      } else {
-        await idb.put('transactions', t);
-        if(t.debtId && t.debtEffect) await applyDebtEffect(t.debtId, t.debtEffect, t.amount);
-        await loadAll(); renderAll();
-        document.getElementById('tx-amount').value=''; document.getElementById('tx-note').value=''; document.getElementById('tx-debt').value=''; updateDebtUI('tx'); rememberAccount(t.accountId);
-        toast((t.kind==='expense' && budgetAlertMessage(t.categoryId)) || 'Movimiento guardado');
-      }
-    }
-  });
-
-  document.getElementById('tx-cancel-edit').addEventListener('click', exitEditMode);
 }
-
-function enterEditMode(tx){
-  state.editingTxId = tx.id;
-  updateSplitHint('tx');
-  document.querySelectorAll('#tx-type-toggle .type-btn').forEach(b=>b.classList.toggle('active', b.dataset.type===tx.kind));
-  state.txType = tx.kind;
-  document.getElementById('tx-fields-normal').style.display = 'block';
-  document.getElementById('tx-fields-transfer').style.display = 'none';
-  populateCategorySelect(document.getElementById('tx-category'), tx.kind);
-  document.getElementById('tx-account').value = tx.accountId;
-  document.getElementById('tx-amount').value = tx.amount;
-  document.getElementById('tx-category').value = tx.categoryId;
-  populateSubcategorySelect();
-  document.getElementById('tx-subcategory').value = tx.subcategory || '';
-  populateDebtUnified('tx', tx.kind, false);
-  document.getElementById('tx-debt').value = tx.debtId ? String(tx.debtId) : '';
-  updateDebtUI('tx');
-  setDateValue('tx', tx.date);
-  document.getElementById('tx-note').value = tx.note || '';
-  document.getElementById('tx-form-title').textContent = 'Editar movimiento';
-  document.getElementById('tx-submit-btn').textContent = 'Guardar cambios';
-  document.getElementById('tx-cancel-edit').style.display = 'inline-block';
-  document.querySelectorAll('.nav-btn[data-view="movimientos"]')[0].click();
-  document.getElementById('tx-form').scrollIntoView({behavior:'smooth', block:'start'});
+function setQkTexts(title, btn){
+  document.getElementById('qk-title').textContent = title;
+  document.getElementById('qk-submit-btn').textContent = btn;
 }
-
-function enterTransferEditMode(tr){
-  state.editingTransferId = tr.id;
-  document.querySelectorAll('#tx-type-toggle .type-btn').forEach(b=>b.classList.toggle('active', b.dataset.type==='transfer'));
-  state.txType = 'transfer';
-  document.getElementById('tx-fields-normal').style.display = 'none';
-  document.getElementById('tx-fields-transfer').style.display = 'block';
-  document.getElementById('tr-from').value = tr.fromAccountId;
-  document.getElementById('tr-to').value = tr.toAccountId;
-  document.getElementById('tr-amount-from').value = tr.fromAmount;
-  document.getElementById('tr-amount-to').value = tr.toAmount;
-  setDateValue('tr', tr.date);
-  populateTransferCategorySelects();
-  document.getElementById('tr-category').value = tr.categoryId || '';
-  document.getElementById('tr-note').value = tr.note || '';
-  document.getElementById('tx-form-title').textContent = 'Editar transferencia';
-  document.getElementById('tx-submit-btn').textContent = 'Guardar cambios';
-  document.getElementById('tx-cancel-edit').style.display = 'inline-block';
-  document.querySelectorAll('.nav-btn[data-view="movimientos"]')[0].click();
-  document.getElementById('tx-form').scrollIntoView({behavior:'smooth', block:'start'});
+function showQuickAddOverlay(){
+  document.getElementById('quick-add-overlay').style.display = 'flex';
+  document.getElementById('qk-form').scrollTop = 0;
+  pushOverlayState();
 }
-
-function exitEditMode(){
-  state.editingTxId = null;
-  state.editingTransferId = null;
-  updateSplitHint('tx');
-  document.getElementById('tx-form-title').textContent = 'Añadir movimiento';
-  document.getElementById('tx-submit-btn').textContent = 'Guardar movimiento';
-  document.getElementById('tx-cancel-edit').style.display = 'none';
-  document.getElementById('tx-amount').value = '';
-  document.getElementById('tx-note').value = '';
-  setDateValue('tx', todayISO());
-  document.getElementById('tr-amount-from').value = '';
-  document.getElementById('tr-amount-to').value = '';
-  document.getElementById('tr-note').value = '';
-  setDateValue('tr', todayISO());
-  populateDebtUnified('tx', state.txType, false);
+function openQuickAddEdit(tx){
+  state.qkEditTxId = tx.id; state.qkEditTrId = null;
+  state.qkType = tx.kind;
+  const idx = sortedCategories(tx.kind).findIndex(c=>c.id===tx.categoryId);
+  state.qkCategoryExpanded = idx >= QK_CATEGORY_LIMIT;
+  setQkTypeButtons(['expense','income']);
+  populateAccountSelects();
+  setDateValue('qk', tx.date);
+  renderQuickAdd();
+  document.getElementById('qk-account').value = String(tx.accountId);
+  document.getElementById('qk-amount').value = tx.amount;
+  document.getElementById('qk-category').value = String(tx.categoryId);
+  populateQkSubcategory();
+  document.getElementById('qk-subcategory').value = tx.subcategory || '';
+  renderQkCategoryGrid();
+  populateQkDebtSelect();
+  if(tx.debtId){
+    const dsel = document.getElementById('qk-debt');
+    const opt = [...dsel.options].find(o=>o.value===String(tx.debtId) && o.dataset.mode===(tx.debtEffect==='loan'?'loan':'payment')) || [...dsel.options].find(o=>o.value===String(tx.debtId));
+    if(opt) dsel.value = opt.value;
+  }
+  updateQkDebtUI();
+  document.getElementById('qk-note').value = tx.note || '';
+  setQkTexts('Editar movimiento', 'Guardar cambios');
+  showQuickAddOverlay();
+}
+function openQuickAddEditTransfer(tr){
+  state.qkEditTrId = tr.id; state.qkEditTxId = null;
+  state.qkType = 'transfer';
+  setQkTypeButtons(['transfer']);
+  setDateValue('qk', tr.date);
+  renderQuickAdd();
+  document.getElementById('qk-tr-from').value = String(tr.fromAccountId);
+  document.getElementById('qk-tr-to').value = String(tr.toAccountId);
+  document.getElementById('qk-tr-amount-from').value = tr.fromAmount;
+  document.getElementById('qk-tr-amount-to').value = tr.toAmount;
+  setQkTrCategory(tr.categoryId ? String(tr.categoryId) : '');
+  document.getElementById('qk-note').value = tr.note || '';
+  setQkTexts('Editar transferencia', 'Guardar cambios');
+  showQuickAddOverlay();
+}
+/* Sale del modo edición y deja "Añadir" limpio para la próxima vez */
+function resetQkEdit(){
+  if(!qkEditing()) return;
+  state.qkEditTxId = null; state.qkEditTrId = null;
+  state.qkType = 'expense';
+  setQkTypeButtons(null);
+  setQkTexts('Añadir', 'Guardar');
+  ['qk-amount','qk-note','qk-tr-amount-from','qk-tr-amount-to','qk-debt-newperson'].forEach(id=>{ document.getElementById(id).value = ''; });
+  setQkTrCategory('');
+  setDateValue('qk', todayISO());
+  resetSplit('qk');
+  renderQuickAdd();
 }
 
 /* ===== Pantallas vacías con acción ===== */
@@ -5164,7 +5197,7 @@ function lastManualExpense(){
 function renderQkRepeat(){
   const el = document.getElementById('qk-repeat');
   if(!el) return;
-  const t = state.qkType==='expense' ? lastManualExpense() : null;
+  const t = (state.qkType==='expense' && !qkEditing()) ? lastManualExpense() : null;
   if(!t){ el.style.display='none'; el.innerHTML=''; return; }
   const cat = getCategory(t.categoryId), acc = getAccount(t.accountId);
   const label = (t.note || cat.name);
@@ -5239,10 +5272,10 @@ function renderQkDateChips(){ renderDateChips('qk'); }
 function setDateValue(p, v){
   document.getElementById(p+'-date').value = v;
   renderDateChips(p);
-  if(p==='qk' || p==='tx') updateSplitHint(p);
+  if(p==='qk') updateSplitHint(p);
 }
 /* Deuda relacionada: una sola lista con dos grupos; el tipo de movimiento se deduce de la opción elegida.
-   p = 'qk' (Añadir rápido) o 'tx' (formulario de Movimientos) */
+   p = 'qk' (Añadir) */
 function populateDebtUnified(p, kind, keep){
   const sel = document.getElementById(p+'-debt');
   const prevVal = sel.value;
@@ -5319,6 +5352,8 @@ function setupQuickAdd(){
   document.getElementById('qk-tr-amount-from').addEventListener('input', updateQkTransferSuggestion);
 
   document.addEventListener('click', (e)=>{
+    const trPick = e.target.closest('[data-qk-trcat-pick]');
+    if(trPick){ setQkTrCategory(trPick.dataset.qkTrcatPick); return; }
     const catPick = e.target.closest('[data-qk-cat-pick]');
     if(catPick){
       document.getElementById('qk-category').value = catPick.dataset.qkCatPick;
@@ -5359,9 +5394,18 @@ function setupQuickAdd(){
       if(!fromId || !toId || fromId===toId){ toast('Elige dos cuentas distintas'); return; }
       if(!fromAmount || fromAmount<=0 || !toAmount || toAmount<=0){ toast('Introduce importes válidos'); return; }
       const catVal = document.getElementById('qk-tr-category').value;
-      await idb.put('transfers', {fromAccountId:fromId, toAccountId:toId, fromAmount, toAmount, date:qkDate, note:document.getElementById('qk-note').value.trim(), categoryId: catVal ? Number(catVal) : null});
+      const trData = {fromAccountId:fromId, toAccountId:toId, fromAmount, toAmount, date:qkDate, note:document.getElementById('qk-note').value.trim(), categoryId: catVal ? Number(catVal) : null};
+      if(state.qkEditTrId){
+        trData.id = state.qkEditTrId;
+        await idb.put('transfers', trData);
+        await loadAll(); renderAll();
+        resetQkEdit(); closeQuickAdd();
+        toast('Transferencia actualizada');
+        return;
+      }
+      await idb.put('transfers', trData);
       await loadAll(); renderAll();
-      document.getElementById('qk-tr-amount-from').value=''; document.getElementById('qk-tr-amount-to').value=''; document.getElementById('qk-note').value=''; document.getElementById('qk-tr-category').value='';
+      document.getElementById('qk-tr-amount-from').value=''; document.getElementById('qk-tr-amount-to').value=''; document.getElementById('qk-note').value=''; setQkTrCategory('');
       closeQuickAdd();
       toast('Transferencia guardada');
       return;
@@ -5396,6 +5440,17 @@ function setupQuickAdd(){
       t.debtId = await findOrCreateDebtFor(document.getElementById('qk-debt-newperson').value, loanDirectionForKind(t.kind));
       t.debtEffect = 'loan';
     }
+    if(state.qkEditTxId){
+      const oldTx = state.transactions.find(tx=>tx.id===state.qkEditTxId);
+      t.id = state.qkEditTxId;
+      await idb.put('transactions', t);
+      if(oldTx && oldTx.debtId) await revertDebtEffect(oldTx.debtId, oldTx.debtEffect, oldTx.amount);
+      if(t.debtId && t.debtEffect) await applyDebtEffect(t.debtId, t.debtEffect, t.amount);
+      await loadAll(); renderAll();
+      resetQkEdit(); closeQuickAdd();
+      toast('Movimiento actualizado');
+      return;
+    }
     await idb.put('transactions', t);
     if(t.debtId && t.debtEffect) await applyDebtEffect(t.debtId, t.debtEffect, t.amount);
     await loadAll(); renderAll();
@@ -5409,14 +5464,14 @@ function setupQuickAdd(){
 }
 
 function openQuickAdd(){
+  resetQkEdit();
   state.qkCategoryExpanded = false;
   renderQuickAdd();
-  document.getElementById('quick-add-overlay').style.display = 'flex';
-  document.getElementById('qk-form').scrollTop = 0;
-  pushOverlayState();
+  showQuickAddOverlay();
 }
 function closeQuickAdd(){
-  history.back();
+  const ov = document.getElementById('quick-add-overlay');
+  if(ov.style.display==='flex'){ ov.style.display = 'none'; history.back(); }   // se oculta antes: un segundo toque no repite el back
 }
 
 function setupMasModals(){
@@ -5481,15 +5536,6 @@ function updateQkTransferSuggestion(){
   const crossRate = effectiveRate(fromAcc.currency) / effectiveRate(toAcc.currency);
   document.getElementById('qk-tr-amount-to').value = (fromAmount * crossRate).toFixed(2);
 }
-function updateTransferSuggestion(){
-  const fromId = Number(document.getElementById('tr-from').value);
-  const toId = Number(document.getElementById('tr-to').value);
-  const fromAcc = getAccount(fromId), toAcc = getAccount(toId);
-  const fromAmount = parseFloat(document.getElementById('tr-amount-from').value);
-  if(!fromAcc || !toAcc || !fromAmount) return;
-  const crossRate = effectiveRate(fromAcc.currency) / effectiveRate(toAcc.currency);
-  document.getElementById('tr-amount-to').value = (fromAmount * crossRate).toFixed(2);
-}
 function updateRecTransferSuggestion(){
   const fromId = Number(document.getElementById('rec-tr-from').value);
   const toId = Number(document.getElementById('rec-tr-to').value);
@@ -5506,13 +5552,13 @@ function setupLedgerDelegation(){
     const editTx = e.target.closest('[data-edit-tx]');
     if(editTx){
       const tx = state.transactions.find(t=>t.id===Number(editTx.dataset.editTx));
-      if(tx){ hideDetailModal(); enterEditMode(tx); }
+      if(tx){ hideDetailModal(); openQuickAddEdit(tx); }
       return;
     }
     const editTr = e.target.closest('[data-edit-transfer]');
     if(editTr){
       const tr = state.transfers.find(t=>t.id===Number(editTr.dataset.editTransfer));
-      if(tr){ hideDetailModal(); enterTransferEditMode(tr); }
+      if(tr){ hideDetailModal(); openQuickAddEditTransfer(tr); }
       return;
     }
     const delTx = e.target.closest('[data-del-tx]');
@@ -6279,7 +6325,6 @@ async function init(){
     await generateDueInstallments();
     await generateDueCardPayments();
     await loadAll();
-    setupTxForm();
     setupQuickAdd();
     setupMasModals(); setupCatsModal();
     setupShortcuts();
