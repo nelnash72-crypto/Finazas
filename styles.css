@@ -347,10 +347,14 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 /* ===== Fraccionar un gasto de tarjeta ===== */
 .split-row{display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 12px; background:var(--gold-soft); border:1px solid var(--rule); border-radius:10px;}
 /* v63: importe compacto y fraccionar discreto, al final del formulario */
-.qk-amount-row{margin-bottom:0;}
-.qk-amount-wrap{position:relative; width:56%; min-width:150px; max-width:240px;}
-.qk-amount-wrap input{font-size:22px; font-weight:600; padding:8px 34px 8px 12px; height:48px;}
-.qk-amount-cur{position:absolute; right:12px; top:50%; transform:translateY(-50%); font-size:18px; font-weight:600; color:var(--text-soft); pointer-events:none;}
+.qk-amount-row{margin-bottom:0; padding:4px 0;}
+.qk-amount-wrap input{-moz-appearance:textfield; appearance:textfield;}
+.qk-amount-wrap input::-webkit-outer-spin-button,.qk-amount-wrap input::-webkit-inner-spin-button{-webkit-appearance:none; margin:0;}
+.qk-amount-wrap{position:relative; width:170px; max-width:100%; margin:0 auto;}
+.qk-amount-wrap input{font-size:26px; font-weight:600; padding:8px 30px; height:52px; text-align:center;}
+.qk-amount-wrap input.amt-md{font-size:20px;}
+.qk-amount-wrap input.amt-sm{font-size:16px;}
+.qk-amount-cur{position:absolute; right:10px; top:50%; transform:translateY(-50%); font-size:18px; font-weight:600; color:var(--text-soft); pointer-events:none;}
 .qk-split-compact{margin-top:14px;}
 .qk-split-compact .split-row{padding:6px 10px; background:transparent; border-style:dashed;}
 .qk-split-compact .settings-label{font-size:13px; color:var(--text-soft); font-weight:500;}
@@ -574,3 +578,9 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 .acc-icon-grid{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;}
 .acc-icon-btn{width:42px; height:42px; display:inline-flex; align-items:center; justify-content:center; border-radius:9px; border:1px solid var(--rule-strong); background:var(--paper); color:var(--text-soft);}
 .acc-icon-btn.selected{background:var(--ochre-soft); border-color:var(--ochre); color:var(--ochre);}
+
+/* ===== v64: "Usar en" de cada cuenta ===== */
+.acc-uses{display:flex; flex-wrap:wrap; gap:8px;}
+.acc-use{display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border:1px solid var(--rule-strong); border-radius:20px; background:var(--paper); font-size:13px; font-weight:600; color:var(--text-soft); cursor:pointer; text-transform:none; letter-spacing:0;}
+.acc-use input{width:auto; margin:0; accent-color:var(--ink);}
+.acc-use:has(input:checked){background:var(--gold-soft); border-color:var(--gold); color:var(--text);}

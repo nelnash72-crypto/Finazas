@@ -3003,13 +3003,24 @@ function rememberAccount(id){
   setQkAccount(id);
   idb.put('settings', {key:'lastAccountId', value:id}).catch(()=>{});
 }
+/* v64: para qué se usa cada cuenta en "Añadir" (gastos, ingresos, transferencias). Sin el campo = todo. */
+const ACCOUNT_USES = [{key:'expense', label:'Gastos'}, {key:'income', label:'Ingresos'}, {key:'transfer', label:'Transferencias'}];
+function accountAllows(a, use){ return !Array.isArray(a.uses) || a.uses.includes(use); }
+function qkAllowedAccounts(use){
+  const extra = (state.qkExtraAccountIds || []).map(String);   // al editar, la cuenta del movimiento se mantiene aunque ya no esté permitida
+  const all = sortedAccounts();
+  const list = all.filter(a => accountAllows(a, use) || extra.includes(String(a.id)));
+  return list.length ? list : all;   // si ninguna está permitida, salen todas: nunca un callejón sin salida
+}
 function populateAccountSelects(){
-  const opts = sortedAccounts().map(a=>`<option value="${a.id}">${escapeHtml(a.name)} — ${fmtMoney(accountBalance(a.id), a.currency)}</option>`).join('');
+  const optFor = a=>`<option value="${a.id}">${escapeHtml(a.name)} — ${fmtMoney(accountBalance(a.id), a.currency)}</option>`;
+  const optsAll = sortedAccounts().map(optFor).join('');
+  const optsTransfer = qkAllowedAccounts('transfer').map(optFor).join('');
   const defaultId = preferredAccountId();
   ['qk-account','qk-tr-from','qk-tr-to'].forEach(id=>{
     const sel = document.getElementById(id);
     const prev = sel.value;
-    sel.innerHTML = opts;
+    sel.innerHTML = id==='qk-account' ? optsAll : optsTransfer;
     if(prev && [...sel.options].some(o=>o.value===prev)) sel.value = prev;   // si la cuenta marcada ya no existe, se elige otra
     else if(id==='qk-account' && defaultId) sel.value = defaultId;
     else if(sel.options.length) sel.selectedIndex = 0;
@@ -3398,6 +3409,7 @@ function renderCuentas(){
           <div class="form-grid">
             <div class="field"><label>Corregir saldo</label><input type="number" step="0.01" data-acct-edit-input="${a.id}" value="${accountBalance(a.id).toFixed(2)}"></div>
             <div class="field"><label>País</label><input type="text" data-acct-edit-country="${a.id}" value="${escapeHtml(a.country||'')}" placeholder="Ej. España"></div>
+            <div class="field qk-wide"><label>Usar en <span class="muted">dónde aparece al añadir</span></label><div class="acc-uses">${ACCOUNT_USES.map(u=>`<label class="acc-use"><input type="checkbox" data-acct-uses="${a.id}" data-use="${u.key}" ${accountAllows(a,u.key)?'checked':''}><span>${u.label}</span></label>`).join('')}</div></div>
             <div class="field qk-wide"><label>Icono <span class="muted">toca para elegir; otra vez, el del tipo</span></label><div class="acc-icon-grid">${accountIconPickerHtml(a.icon && ACCOUNT_ICONS[a.icon] ? a.icon : '', 'data-acct-icon-pick')}</div></div>
             ${isCard ? `
               <div class="field"><label>Día de corte <span class="muted">opcional</span></label><input type="number" min="1" max="31" data-acct-edit-cutoff="${a.id}" value="${a.cutoffDay||''}" placeholder="Ej. 15"></div>
@@ -3497,9 +3509,18 @@ function updateQkCurrency(){
 function renderQkAccountGrid(){
   const grid = document.getElementById('qk-account-grid');
   if(!grid) return;
+  const selEl = document.getElementById('qk-account');
+  const use = state.qkType === 'income' ? 'income' : 'expense';
+  const all = qkAllowedAccounts(use);
+  if(all.length && !all.some(a=>String(a.id)===selEl.value)){
+    // la cuenta marcada no vale para este tipo: se elige la preferida si vale, o la primera
+    const pref = preferredAccountId();
+    const pick = all.find(a=>a.id===pref) || all[0];
+    selEl.value = String(pick.id);
+    selEl.dispatchEvent(new Event('change'));   // actualiza "Fraccionar" y el símbolo
+  }
   updateQkCurrency();
-  const all = sortedAccounts();
-  const cur = document.getElementById('qk-account').value;
+  const cur = selEl.value;
   let shown = all;
   if(!state.qkAccountsExpanded && all.length > QK_ACCOUNT_LIMIT + 1){
     shown = all.slice(0, QK_ACCOUNT_LIMIT);
@@ -5222,13 +5243,22 @@ function setQkTexts(title, btn){
   document.getElementById('qk-title').textContent = title;
   document.getElementById('qk-submit-btn').textContent = btn;
 }
+/* v65: el importe se centra y baja de tamaño solo cuando la cifra es larga (más de 4 cifras enteras) */
+function fitQkAmount(){
+  const el = document.getElementById('qk-amount'); if(!el) return;
+  const n = String(el.value || '').length;
+  el.classList.toggle('amt-md', n > 7 && n <= 9);
+  el.classList.toggle('amt-sm', n > 9);
+}
 function showQuickAddOverlay(){
+  fitQkAmount();
   document.getElementById('quick-add-overlay').style.display = 'flex';
   document.getElementById('qk-form').scrollTop = 0;
   pushOverlayState();
 }
 function openQuickAddEdit(tx){
   state.qkEditTxId = tx.id; state.qkEditTrId = null;
+  state.qkExtraAccountIds = [tx.accountId];
   state.qkType = tx.kind;
   const idx = sortedCategories(tx.kind).findIndex(c=>c.id===tx.categoryId);
   state.qkCategoryExpanded = idx >= QK_CATEGORY_LIMIT;
@@ -5255,6 +5285,7 @@ function openQuickAddEdit(tx){
 }
 function openQuickAddEditTransfer(tr){
   state.qkEditTrId = tr.id; state.qkEditTxId = null;
+  state.qkExtraAccountIds = [tr.fromAccountId, tr.toAccountId];
   state.qkType = 'transfer';
   setQkTypeButtons(['transfer']);
   setDateValue('qk', tr.date);
@@ -5270,6 +5301,7 @@ function openQuickAddEditTransfer(tr){
 }
 /* Sale del modo edición y deja "Añadir" limpio para la próxima vez */
 function resetQkEdit(){
+  state.qkExtraAccountIds = [];
   if(!qkEditing()) return;
   state.qkEditTxId = null; state.qkEditTrId = null;
   state.qkType = 'expense';
@@ -5319,6 +5351,7 @@ function renderQuickAdd(){
     populateQkSubcategory();
     populateQkDebtSelect();
     renderQkCategoryGrid();
+    renderQkAccountGrid();
   }
   setDateValue('qk', document.getElementById('qk-date').value || todayISO());
   updateSplitHint('qk');
@@ -5475,6 +5508,7 @@ function setupQuickAdd(){
         populateQkSubcategory();
         populateQkDebtSelect();
         renderQkCategoryGrid();
+        renderQkAccountGrid();
       } else {
         populateAccountSelects();
         populateTransferCategorySelects();
@@ -5489,6 +5523,7 @@ function setupQuickAdd(){
     setQkAccount(b.dataset.qkAccPick);
     document.getElementById('qk-account').dispatchEvent(new Event('change'));   // actualiza "Fraccionar" si es tarjeta
   });
+  document.getElementById('qk-amount').addEventListener('input', fitQkAmount);
   document.getElementById('qk-debt').addEventListener('change', updateQkDebtUI);
   document.getElementById('qk-category').addEventListener('change', populateQkSubcategory);
   setDateValue('qk', todayISO());
@@ -5617,6 +5652,8 @@ function openQuickAdd(){
   renderQkAccountGrid();
   renderQuickAdd();
   showQuickAddOverlay();
+  const amt = document.getElementById('qk-amount');   // v65: directo al importe (dentro del toque, para que el móvil abra el teclado)
+  if(amt) amt.focus({preventScroll:true});
 }
 function closeQuickAdd(){
   const ov = document.getElementById('quick-add-overlay');
@@ -5867,6 +5904,17 @@ function setupAccounts(){
       const newIcon = selIconBtn ? selIconBtn.dataset.acctIconPick : null;
       let iconChanged = false;
       if((newIcon||null) !== (acc.icon||null)){ acc.icon = newIcon; await idb.put('accounts', acc); iconChanged = true; }
+      const useBoxes = [...document.querySelectorAll(`#acct-edit-${id} [data-acct-uses]`)];
+      let usesChanged = false;
+      if(useBoxes.length){
+        const newUses = useBoxes.filter(b=>b.checked).map(b=>b.dataset.use);
+        if(!newUses.length){ toast('Marca al menos un uso para la cuenta'); return; }
+        const oldUses = ACCOUNT_USES.map(u=>u.key).filter(k=>accountAllows(acc,k));
+        if(newUses.slice().sort().join() !== oldUses.slice().sort().join()){
+          acc.uses = newUses.length === ACCOUNT_USES.length ? null : newUses;
+          await idb.put('accounts', acc); usesChanged = true;
+        }
+      }
       const paydayInput = document.querySelector(`[data-acct-edit-payday="${id}"]`);
       let cardChanged = false;
       if(paydayInput){
@@ -5886,7 +5934,7 @@ function setupAccounts(){
           cardChanged = true;
         }
       }
-      if(!balanceChanged && !cardChanged && !countryChanged && !iconChanged){ document.getElementById('acct-edit-'+id).style.display='none'; toast('Sin cambios'); return; }
+      if(!balanceChanged && !cardChanged && !countryChanged && !iconChanged && !usesChanged){ document.getElementById('acct-edit-'+id).style.display='none'; toast('Sin cambios'); return; }
       await loadAll();
       if(cardChanged) await generateDueCardPayments();
       await loadAll(); renderAll();
