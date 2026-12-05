@@ -111,6 +111,7 @@
             </div>
             <div class="field"><label>Moneda</label><select id="acc-currency"></select></div>
             <div class="field"><label>País</label><input type="text" id="acc-country" placeholder="Ej. España"></div>
+            <div class="field qk-wide"><label>Icono <span class="muted">opcional; si no, el del tipo</span></label><div id="acc-icon-grid" class="acc-icon-grid"></div></div>
             <div class="field" id="acc-credit-limit-field" style="display:none;"><label>Límite de crédito</label><input type="number" id="acc-credit-limit" step="0.01" min="0" placeholder="0,00"></div>
             <div class="field" id="acc-card-cutoff-field" style="display:none;"><label>Día de corte <span class="muted">opcional, si es distinto al de pago</span></label><input type="number" id="acc-card-cutoff" min="1" max="31" placeholder="Ej. 15"></div>
             <div class="field" id="acc-card-payday-field" style="display:none;"><label>Día de pago mensual</label><input type="number" id="acc-card-payday" min="1" max="31" placeholder="Ej. 15"></div>
@@ -259,6 +260,10 @@
           <input type="number" id="fin-start-day" min="1" max="28" step="1" inputmode="numeric" style="max-width:80px;">
         </div>
         <div class="settings-row">
+          <div><div class="settings-label">Botón "Repetir último gasto"</div><div class="settings-desc">Atajo en Añadir para copiar tu último gasto</div></div>
+          <label class="switch"><input type="checkbox" id="repeat-last-toggle"><span class="switch-slider"></span></label>
+        </div>
+        <div class="settings-row">
           <div><div class="settings-label">Modo oscuro</div><div class="settings-desc">Tonos oscuros para usar de noche</div></div>
           <label class="switch"><input type="checkbox" id="dark-mode-toggle"><span class="switch-slider"></span></label>
         </div>
@@ -371,6 +376,8 @@
           <div class="field" style="flex:1;"><label>Límite mensual</label><input type="number" id="general-budget-input" min="0" step="1" placeholder="0"></div>
           <button class="btn-secondary" id="save-general-budget">Guardar</button>
         </div>
+        <label class="settings-check" style="display:flex; align-items:center; gap:8px; margin-top:10px; font-size:13.5px;"><input type="checkbox" id="general-budget-auto"> Calcular solo: ingreso mensual − ahorro e inversión</label>
+        <div class="stat-sub" id="general-budget-auto-note" style="margin-top:6px;"></div>
       </div>
       <div class="cats-group">
         <div class="section-title">Ingreso mensual <span class="muted">Opcional, para presupuestos en %</span></div>
@@ -496,15 +503,15 @@
       </div>
     </div>
     <div class="type-toggle" style="margin:10px 0;" id="qk-type-toggle">
-      <button type="button" class="type-btn active" data-type="expense">Gasto</button>
-      <button type="button" class="type-btn" data-type="income">Ingreso</button>
-      <button type="button" class="type-btn" data-type="transfer">Transferencia</button>
+      <button type="button" class="type-btn active" data-type="expense"><span class="type-ico">↗</span> Gasto</button>
+      <button type="button" class="type-btn" data-type="income"><span class="type-ico">↙</span> Ingreso</button>
+      <button type="button" class="type-btn" data-type="transfer"><span class="type-ico">⇄</span> Transferencia</button>
     </div>
     <form id="qk-form" class="qk-scroll">
       <div class="qk-block" id="qk-repeat" style="display:none;"></div>
       <div class="form-grid qk-block" id="qk-fields-normal">
-        <div class="field"><label>Importe</label><input type="number" id="qk-amount" step="0.01" min="0" placeholder="0,00" inputmode="decimal"></div>
-        <div class="field"><label>Cuenta</label><select id="qk-account"></select></div>
+        <div class="field qk-wide"><label>Importe</label><input type="number" id="qk-amount" step="0.01" min="0" placeholder="0,00" inputmode="decimal"></div>
+        <div class="field qk-wide"><label>Cuenta</label><div id="qk-account-grid" class="acc-chip-grid"></div><select id="qk-account" style="display:none;"></select></div>
       </div>
       <div class="qk-block" id="qk-split-field" style="display:none;">
         <div class="split-row"><div><div class="settings-label" style="font-size:13.5px;">Fraccionar este pago</div><div class="settings-desc" style="margin-top:2px;">En cuotas, con tu tarjeta</div></div><label class="switch"><input type="checkbox" id="qk-split-toggle"><span class="switch-slider"></span></label></div>

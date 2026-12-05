@@ -158,7 +158,7 @@ let state = {
   lastAccountId:null,
   recDebtMode:'payment',
   goals:[], recurring:[], reminders:[], debts:[], installments:[], shortcuts:[],
-  lastBackupDate:null, backupReminderShown:false, qkEditTxId:null, qkEditTrId:null, accentColor:'#A5842E', darkMode:false, textScale:100, iconPickerTarget:null, generalBudget:0,
+  lastBackupDate:null, backupReminderShown:false, qkEditTxId:null, qkEditTrId:null, accentColor:'#A5842E', darkMode:false, textScale:100, iconPickerTarget:null, qkAccountsExpanded:false, showRepeatLast:false, generalBudget:0, generalBudgetAuto:false,
   finStartDay:12, useFinMonth:false, defaultCountry:'España', countryFilter:'',
   resumenPeriod:{mode:'month', ref:todayISO()},
   movPeriod:{mode:'all', ref:todayISO()},
@@ -265,10 +265,14 @@ async function loadAll(){
   state.lastBackupDate = backupSetting ? backupSetting.value : null;
   const lastAccSetting = settings.find(s=>s.key==='lastAccountId');
   state.lastAccountId = lastAccSetting ? lastAccSetting.value : null;
+  const generalBudgetAutoSetting = settings.find(s=>s.key==='generalBudgetAuto');
+  state.generalBudgetAuto = !!(generalBudgetAutoSetting && generalBudgetAutoSetting.value);
   const generalBudgetSetting = settings.find(s=>s.key==='generalBudget');
   state.generalBudget = generalBudgetSetting ? generalBudgetSetting.value : 0;
   const accentSetting = settings.find(s=>s.key==='accentColor');
   state.accentColor = accentSetting ? accentSetting.value : ACCENT_PALETTE[0].accent;
+  const repeatSetting = settings.find(s=>s.key==='showRepeatLast');
+  state.showRepeatLast = !!(repeatSetting && repeatSetting.value);
   const darkSetting = settings.find(s=>s.key==='darkMode');
   state.darkMode = darkSetting ? darkSetting.value : false;
   const scaleSetting = settings.find(s=>s.key==='textScale');
@@ -1364,10 +1368,22 @@ const COUNTRY_ISO = {
   'indonesia':'ID','malasia':'MY','malaysia':'MY','camboya':'KH','cambodia':'KH','laos':'LA','singapur':'SG','singapore':'SG','australia':'AU','nueva zelanda':'NZ','new zealand':'NZ',
   'rusia':'RU','russia':'RU','ucrania':'UA','ukraine':'UA','andorra':'AD','luxemburgo':'LU','republica checa':'CZ','hungria':'HU','croacia':'HR','israel':'IL','emiratos arabes unidos':'AE','arabia saudita':'SA'
 };
+const COUNTRY_EXTRA = {'equador':'EC','ecuadro':'EC','espania':'ES','espanya':'ES','mejico':'MX','eua':'US','u.s.a.':'US','gran bretana':'GB'};
+const ISO_CODES = new Set(Object.values(COUNTRY_ISO));
 function countryFlag(name){
   if(!name) return '';
-  const key = String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-  const iso = COUNTRY_ISO[key];
+  const norm = String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const clean = norm.replace(/[^a-z0-9. ]+/g,' ').replace(/\s+/g,' ').trim();
+  let iso = COUNTRY_ISO[clean] || COUNTRY_EXTRA[clean];
+  if(!iso && clean.length===2 && ISO_CODES.has(clean.toUpperCase())) iso = clean.toUpperCase();
+  if(!iso){   // el país aparece como palabra dentro del texto ("Ecuador (USD)", "Cuenta España"): gana el nombre más largo
+    const words = ' ' + clean.replace(/[.]/g,' ').replace(/\s+/g,' ').trim() + ' ';
+    let best = '';
+    Object.keys(Object.assign({}, COUNTRY_ISO, COUNTRY_EXTRA)).forEach(k=>{
+      if(k.length > best.length && words.includes(' ' + k.replace(/[.]/g,' ').trim() + ' ')) best = k;
+    });
+    iso = best ? (COUNTRY_ISO[best] || COUNTRY_EXTRA[best]) : '';
+  }
   return iso ? String.fromCodePoint(...[...iso].map(ch=>0x1F1E6 + ch.charCodeAt(0) - 65)) : '';
 }
 function flagHtml(name){
@@ -2142,10 +2158,44 @@ document.addEventListener('change', (e)=>{
   renderNetWorth();
 });
 
+/* v59: límite general = ingreso mensual − objetivos de ahorro/inversión (si está activado y hay ingreso) */
+function transferTargetsTotal(){
+  let sum = 0;
+  state.categories.forEach(c=>{ if(c.kind==='transfer') sum += state.budgets[c.id] || 0; });
+  return sum;
+}
+function effectiveGeneralBudget(){
+  if(state.generalBudgetAuto && state.monthlyIncome > 0) return Math.max(0, state.monthlyIncome - transferTargetsTotal());
+  return state.generalBudget || 0;
+}
+function renderGeneralBudgetSettings(syncFromState = true){
+  const input = document.getElementById('general-budget-input'), cb = document.getElementById('general-budget-auto'), note = document.getElementById('general-budget-auto-note');
+  if(!input || !cb || !note) return;
+  const canAuto = state.monthlyIncome > 0;
+  const auto = state.generalBudgetAuto;
+  if(syncFromState && document.activeElement !== cb) cb.checked = auto;
+  const on = cb.checked;
+  input.disabled = on && canAuto;
+  if(on){
+    if(canAuto){
+      const tt = transferTargetsTotal();
+      const calc = Math.max(0, state.monthlyIncome - tt);   // vista previa: aún sin guardar
+      input.value = Math.round(calc*100)/100;
+      note.textContent = `= ${fmtMoney(state.monthlyIncome)} de ingreso − ${fmtMoney(tt)} de ahorro/inversión = ${fmtMoney(calc)}`;
+    } else {
+      input.value = state.generalBudget || '';
+      note.textContent = 'Escribe tu ingreso mensual (abajo) para calcularlo; mientras tanto se usa el límite manual.';
+    }
+  } else {
+    if(document.activeElement !== input) input.value = state.generalBudget || '';
+    note.textContent = '';
+  }
+}
+
 function renderGeneralBudget(monthExpenses, elId, pendingFixed){
   const el = document.getElementById(elId || 'general-budget-summary');
   if(!el) return;
-  if(!elId) document.getElementById('general-budget-input').value = state.generalBudget || '';
+  if(!elId) renderGeneralBudgetSettings();
 
   let fixedTotal = 0, variableTotal = 0;
   monthExpenses.forEach(t=>{
@@ -2157,7 +2207,7 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
   const pending = pendingFixed || 0;
   fixedTotal += pending;
   const total = fixedTotal + variableTotal;
-  const limit = state.generalBudget || 0;
+  const limit = effectiveGeneralBudget();
   const remaining = limit - total;
 
   if(!limit){
@@ -2950,7 +3000,7 @@ function preferredAccountId(){
 function rememberAccount(id){
   if(!id) return;
   state.lastAccountId = id;
-  ['qk-account'].forEach(sid=>{ const el=document.getElementById(sid); if(el) el.value = String(id); });
+  setQkAccount(id);
   idb.put('settings', {key:'lastAccountId', value:id}).catch(()=>{});
 }
 function populateAccountSelects(){
@@ -2960,9 +3010,11 @@ function populateAccountSelects(){
     const sel = document.getElementById(id);
     const prev = sel.value;
     sel.innerHTML = opts;
-    if(prev) sel.value = prev;
+    if(prev && [...sel.options].some(o=>o.value===prev)) sel.value = prev;   // si la cuenta marcada ya no existe, se elige otra
     else if(id==='qk-account' && defaultId) sel.value = defaultId;
+    else if(sel.options.length) sel.selectedIndex = 0;
   });
+  renderQkAccountGrid();
 }
 function populateCategorySelect(selectEl, kind){
   const cats = sortedCategories(kind);
@@ -3323,7 +3375,7 @@ function renderCuentas(){
       div.innerHTML = `
         <div class="acct-main-row">
           <div data-detail="acct" data-detail-id="${a.id}" style="cursor:pointer;">
-            <div class="acct-name">${a.isDefault?'⭐ ':''}${escapeHtml(a.name)}</div>
+            <div class="acct-name"><span class="acct-icon">${accIconSvg(accountIconKey(a),18)}</span>${a.isDefault?'⭐ ':''}${escapeHtml(a.name)}</div>
             <div class="acct-meta">${typeLabels[a.type]||cap(a.type)} ${a.country?'· '+escapeHtml(a.country):''} <span class="currency-badge">${a.currency}</span></div>
           </div>
           <div class="acct-right">
@@ -3346,6 +3398,7 @@ function renderCuentas(){
           <div class="form-grid">
             <div class="field"><label>Corregir saldo</label><input type="number" step="0.01" data-acct-edit-input="${a.id}" value="${accountBalance(a.id).toFixed(2)}"></div>
             <div class="field"><label>País</label><input type="text" data-acct-edit-country="${a.id}" value="${escapeHtml(a.country||'')}" placeholder="Ej. España"></div>
+            <div class="field qk-wide"><label>Icono <span class="muted">toca para elegir; otra vez, el del tipo</span></label><div class="acc-icon-grid">${accountIconPickerHtml(a.icon && ACCOUNT_ICONS[a.icon] ? a.icon : '', 'data-acct-icon-pick')}</div></div>
             ${isCard ? `
               <div class="field"><label>Día de corte <span class="muted">opcional</span></label><input type="number" min="1" max="31" data-acct-edit-cutoff="${a.id}" value="${a.cutoffDay||''}" placeholder="Ej. 15"></div>
               <div class="field"><label>Día de pago mensual</label><input type="number" min="1" max="31" data-acct-edit-payday="${a.id}" value="${a.paymentDay||''}" placeholder="Ej. 15"></div>
@@ -3362,6 +3415,8 @@ function renderCuentas(){
     });
     if(showReorder && accountsSorted.length>1) el.insertAdjacentHTML('beforeend', '<div class="stat-sub drag-hint">Mantén pulsada una cuenta y arrástrala para reordenarla.</div>');
   }
+  const accIconGrid = document.getElementById('acc-icon-grid');
+  if(accIconGrid && !accIconGrid.children.length) renderAccountIconGrid();
   const curSel = document.getElementById('acc-currency');
   curSel.innerHTML = CURRENCIES.map(c=>`<option value="${c}">${c} — ${CURRENCY_META[c].name}</option>`).join('');
   const autopaySel = document.getElementById('acc-card-autopay');
@@ -3370,6 +3425,81 @@ function renderCuentas(){
     autopaySel.innerHTML = '<option value="">Sin débito automático</option>' + sortedAccounts().filter(x=>x.type!=='tarjeta_credito').map(x=>`<option value="${x.id}">${escapeHtml(x.name)} (${x.currency})</option>`).join('');
     if(prevAutopay) autopaySel.value = prevAutopay;
   }
+}
+
+/* ===== v61: iconos de cuentas (Lucide, licencia ISC: ver licenses/lucide.md) ===== */
+const ACCOUNT_ICONS = {
+  'landmark':{label:'Banco', svg:'<path d="M10 18v-7" /><path d="M11.119 2.205a2 2 0 0 1 1.762 0l7.84 3.846A.5.5 0 0 1 20.5 7h-17a.5.5 0 0 1-.22-.949z" /><path d="M14 18v-7" /><path d="M18 18v-7" /><path d="M3 22h18" /><path d="M6 18v-7" />'},
+  'banknote':{label:'Efectivo', svg:'<rect width="20" height="12" x="2" y="6" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01M18 12h.01" />'},
+  'wallet':{label:'Cartera', svg:'<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />'},
+  'credit-card':{label:'Tarjeta', svg:'<rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /><path d="M6 14h2" />'},
+  'piggy-bank':{label:'Hucha', svg:'<path d="M11 17h3v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-3a3.16 3.16 0 0 0 2-2h1a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1h-1a5 5 0 0 0-2-4V3a4 4 0 0 0-3.2 1.6l-.3.4H11a6 6 0 0 0-6 6v1a5 5 0 0 0 2 4v3a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1z" /><path d="M16 10h.01" /><path d="M2 8v1a2 2 0 0 0 2 2h1" />'},
+  'vault':{label:'Reserva', svg:'<rect width="18" height="18" x="3" y="3" rx="2" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" /><path d="m7.9 7.9 2.7 2.7" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /><path d="m13.4 10.6 2.7-2.7" /><circle cx="7.5" cy="16.5" r=".5" fill="currentColor" /><path d="m7.9 16.1 2.7-2.7" /><circle cx="16.5" cy="16.5" r=".5" fill="currentColor" /><path d="m13.4 13.4 2.7 2.7" /><circle cx="12" cy="12" r="2" />'},
+  'globe':{label:'Otro país', svg:'<circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" />'},
+  'trending-up':{label:'Inversión', svg:'<path d="M16 7h6v6" /><path d="m22 7-8.5 8.5-5-5L2 17" />'},
+  'coins':{label:'Monedas', svg:'<path d="M13.744 17.736a6 6 0 1 1-7.48-7.48" /><path d="M15 6h1v4" /><path d="m6.134 14.768.866-.5 2 3.464" /><circle cx="16" cy="8" r="6" />'},
+  'hand-coins':{label:'Préstamo', svg:'<path d="M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17" /><path d="m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9" /><path d="m2 16 6 6" /><circle cx="16" cy="9" r="2.9" /><circle cx="6" cy="5" r="3" />'},
+  'house':{label:'Casa', svg:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />'},
+  'car':{label:'Coche', svg:'<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" /><circle cx="7" cy="17" r="2" /><path d="M9 17h6" /><circle cx="17" cy="17" r="2" />'},
+  'plane':{label:'Viajes', svg:'<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2" />'},
+  'shopping-cart':{label:'Compras', svg:'<path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18" /><path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25" /><circle cx="18" cy="20" r="2" /><circle cx="8" cy="20" r="2" />'},
+  'briefcase':{label:'Trabajo', svg:'<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /><rect width="20" height="14" x="2" y="6" rx="2" />'},
+  'gift':{label:'Regalos', svg:'<path d="M12 7v14" /><path d="M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8" /><path d="M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5" /><rect x="3" y="7" width="18" height="4" rx="1" />'},
+  'heart-pulse':{label:'Salud', svg:'<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" /><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27" />'},
+  'shield':{label:'Seguro', svg:'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />'},
+  'gem':{label:'Valor', svg:'<path d="M10.5 3 8 9l4 13 4-13-2.5-6" /><path d="M17 3a2 2 0 0 1 1.6.8l3 4a2 2 0 0 1 .013 2.382l-7.99 10.986a2 2 0 0 1-3.247 0l-7.99-10.986A2 2 0 0 1 2.4 7.8l2.998-3.997A2 2 0 0 1 7 3z" /><path d="M2 9h20" />'},
+  'handbag':{label:'Bolso', svg:'<path d="M2.048 18.566A2 2 0 0 0 4 21h16a2 2 0 0 0 1.952-2.434l-2-9A2 2 0 0 0 18 8H6a2 2 0 0 0-1.952 1.566z" /><path d="M8 11V6a4 4 0 0 1 8 0v5" />'},
+  'euro':{label:'Euro', svg:'<path d="M4 10h12" /><path d="M4 14h9" /><path d="M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2" />'},
+  'dollar-sign':{label:'Dólar', svg:'<path d="M12 3v18" /><path d="M17 5H9.5a1 1 0 0 0 0 7h5a1 1 0 0 1 0 7H6" />'},
+  'smartphone':{label:'Móvil', svg:'<rect x="6" y="2" width="12" height="20" rx="2" ry="2" /><path d="M12 18h.01" />'},
+  'building-2':{label:'Empresa', svg:'<path d="M10 12h4" /><path d="M10 8h4" /><path d="M14 21v-3a2 2 0 0 0-4 0v3" /><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2" /><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" />'},
+  'bitcoin':{label:'Cripto', svg:'<path d="M11.767 19.089c4.924.868 6.14-6.025 1.216-6.894m-1.216 6.894L5.86 18.047m5.908 1.042-.347 1.97m1.563-8.864c4.924.869 6.14-6.025 1.215-6.893m-1.215 6.893-3.94-.694m5.155-6.2L8.29 4.26m5.908 1.042.348-1.97M7.48 20.364l3.126-17.727" />'},
+  'graduation-cap':{label:'Estudios', svg:'<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z" /><path d="M22 10v6" /><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5" />'},
+  'star':{label:'Favorita', svg:'<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z" />'}
+};
+const ACCOUNT_TYPE_ICON = {efectivo:'banknote', banco:'landmark', ahorros:'piggy-bank', tarjeta_credito:'credit-card', otro:'wallet'};
+function accountIconKey(a){
+  if(a && a.icon && ACCOUNT_ICONS[a.icon]) return a.icon;
+  return ACCOUNT_TYPE_ICON[a && a.type] || 'wallet';
+}
+function accIconSvg(key, size){
+  const ic = ACCOUNT_ICONS[key] || ACCOUNT_ICONS['wallet'];
+  const s = size || 18;
+  return `<svg class="ico" xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic.svg}</svg>`;
+}
+/* Selector de icono (edición de cuenta y alta): tocar uno lo marca; tocarlo otra vez vuelve al icono del tipo */
+function accountIconPickerHtml(selectedKey, attr){
+  return Object.keys(ACCOUNT_ICONS).map(k=>`<button type="button" class="acc-icon-btn ${k===selectedKey?'selected':''}" ${attr}="${k}" title="${ACCOUNT_ICONS[k].label}" aria-label="${ACCOUNT_ICONS[k].label}">${accIconSvg(k,20)}</button>`).join('');
+}
+function toggleIconPick(btn){
+  const was = btn.classList.contains('selected');
+  btn.parentElement.querySelectorAll('.acc-icon-btn').forEach(b=>b.classList.remove('selected'));
+  if(!was) btn.classList.add('selected');
+}
+/* Fila de cuentas en Añadir: las 4 primeras + la elegida, y "+" para el resto */
+const QK_ACCOUNT_LIMIT = 4;
+function setQkAccount(id){
+  document.getElementById('qk-account').value = String(id);
+  renderQkAccountGrid();
+}
+function renderAccountIconGrid(){
+  const g = document.getElementById('acc-icon-grid');
+  if(g) g.innerHTML = accountIconPickerHtml('', 'data-acc-new-icon');
+}
+function renderQkAccountGrid(){
+  const grid = document.getElementById('qk-account-grid');
+  if(!grid) return;
+  const all = sortedAccounts();
+  const cur = document.getElementById('qk-account').value;
+  let shown = all;
+  if(!state.qkAccountsExpanded && all.length > QK_ACCOUNT_LIMIT + 1){
+    shown = all.slice(0, QK_ACCOUNT_LIMIT);
+    const sel = all.find(a=>String(a.id)===cur);
+    if(sel && !shown.includes(sel)) shown = all.slice(0, QK_ACCOUNT_LIMIT-1).concat(sel);
+  }
+  const chip = a=>`<button type="button" class="acc-chip ${String(a.id)===cur?'selected':''}" data-qk-acc-pick="${a.id}">${accIconSvg(accountIconKey(a),20)}<span>${escapeHtml(a.name)}</span></button>`;
+  const hasMore = all.length > QK_ACCOUNT_LIMIT + 1;
+  grid.innerHTML = shown.map(chip).join('') + (hasMore ? `<button type="button" class="acc-chip acc-chip-more" data-qk-acc-more="1">${state.qkAccountsExpanded?'Menos':'+'}</button>` : '');
 }
 
 function getDefaultAccountId(){
@@ -4917,6 +5047,7 @@ function renderAjustes(){
   const fdIn = document.getElementById('fin-start-day'); if(fdIn && document.activeElement!==fdIn) fdIn.value = clampFinDay(state.finStartDay);
   const dcIn = document.getElementById('default-country-input'); if(dcIn && document.activeElement!==dcIn) dcIn.value = state.defaultCountry;
   document.getElementById('dark-mode-toggle').checked = !!state.darkMode;
+  document.getElementById('repeat-last-toggle').checked = !!state.showRepeatLast;
   document.getElementById('text-scale-select').value = String(state.textScale);
   renderShortcutsList();
 
@@ -5096,7 +5227,7 @@ function openQuickAddEdit(tx){
   populateAccountSelects();
   setDateValue('qk', tx.date);
   renderQuickAdd();
-  document.getElementById('qk-account').value = String(tx.accountId);
+  setQkAccount(tx.accountId);
   document.getElementById('qk-amount').value = tx.amount;
   document.getElementById('qk-category').value = String(tx.categoryId);
   populateQkSubcategory();
@@ -5197,7 +5328,7 @@ function lastManualExpense(){
 function renderQkRepeat(){
   const el = document.getElementById('qk-repeat');
   if(!el) return;
-  const t = (state.qkType==='expense' && !qkEditing()) ? lastManualExpense() : null;
+  const t = (state.showRepeatLast && state.qkType==='expense' && !qkEditing()) ? lastManualExpense() : null;
   if(!t){ el.style.display='none'; el.innerHTML=''; return; }
   const cat = getCategory(t.categoryId), acc = getAccount(t.accountId);
   const label = (t.note || cat.name);
@@ -5214,7 +5345,7 @@ function applyQkRepeat(id){
   const idx = allCats.findIndex(c=>c.id===t.categoryId);
   if(idx >= QK_CATEGORY_LIMIT) state.qkCategoryExpanded = true;
   document.getElementById('qk-amount').value = t.amount;
-  document.getElementById('qk-account').value = String(t.accountId);
+  setQkAccount(t.accountId);
   document.getElementById('qk-category').value = String(t.categoryId);
   populateQkSubcategory();
   const sub = document.getElementById('qk-subcategory');
@@ -5342,6 +5473,13 @@ function setupQuickAdd(){
       renderQkRepeat();
     });
   });
+  document.getElementById('qk-account-grid').addEventListener('click', (e)=>{
+    if(e.target.closest('[data-qk-acc-more]')){ state.qkAccountsExpanded = !state.qkAccountsExpanded; renderQkAccountGrid(); return; }
+    const b = e.target.closest('[data-qk-acc-pick]');
+    if(!b) return;
+    setQkAccount(b.dataset.qkAccPick);
+    document.getElementById('qk-account').dispatchEvent(new Event('change'));   // actualiza "Fraccionar" si es tarjeta
+  });
   document.getElementById('qk-debt').addEventListener('change', updateQkDebtUI);
   document.getElementById('qk-category').addEventListener('change', populateQkSubcategory);
   setDateValue('qk', todayISO());
@@ -5466,6 +5604,8 @@ function setupQuickAdd(){
 function openQuickAdd(){
   resetQkEdit();
   state.qkCategoryExpanded = false;
+  state.qkAccountsExpanded = false;
+  renderQkAccountGrid();
   renderQuickAdd();
   showQuickAddOverlay();
 }
@@ -5613,6 +5753,10 @@ function setupAccounts(){
     document.getElementById('acc-card-autopay-field').style.display = isCard ? 'flex' : 'none';
   });
 
+  document.addEventListener('click', (e)=>{
+    const p = e.target.closest('[data-acct-icon-pick], [data-acc-new-icon]');
+    if(p) toggleIconPick(p);
+  });
   document.getElementById('account-form').addEventListener('submit', async (e)=>{
     e.preventDefault();
     const name = document.getElementById('acc-name').value.trim();
@@ -5633,12 +5777,14 @@ function setupAccounts(){
       cutoffDay: isCard && cutoffVal>=1 && cutoffVal<=31 ? cutoffVal : null,
       autopayAccountId: isCard && autopayVal ? Number(autopayVal) : null,
       lastAutopayGenerated: null,
+      icon: (document.querySelector('#acc-icon-grid .selected')||{dataset:{}}).dataset.accNewIcon || null,
       visible: true
     });
     await loadAll();
     await generateDueCardPayments();
     await loadAll(); renderAll();
     document.getElementById('acc-name').value=''; document.getElementById('acc-country').value=state.defaultCountry; document.getElementById('acc-credit-limit').value=''; document.getElementById('acc-card-cutoff').value=''; document.getElementById('acc-card-payday').value=''; document.getElementById('acc-card-autopay').value='';
+    renderAccountIconGrid();
     document.getElementById('acc-credit-limit-field').style.display = 'none';
     document.getElementById('acc-card-payday-field').style.display = 'none';
     document.getElementById('acc-card-autopay-field').style.display = 'none';
@@ -5708,6 +5854,10 @@ function setupAccounts(){
         await idb.put('transactions', {accountId:id, kind, amount:Math.abs(diff), categoryId: cat?cat.id:null, subcategory:'', date:todayISO(), note:'Ajuste de saldo'});
         balanceChanged = true;
       }
+      const selIconBtn = document.querySelector(`#acct-edit-${id} [data-acct-icon-pick].selected`);
+      const newIcon = selIconBtn ? selIconBtn.dataset.acctIconPick : null;
+      let iconChanged = false;
+      if((newIcon||null) !== (acc.icon||null)){ acc.icon = newIcon; await idb.put('accounts', acc); iconChanged = true; }
       const paydayInput = document.querySelector(`[data-acct-edit-payday="${id}"]`);
       let cardChanged = false;
       if(paydayInput){
@@ -5727,7 +5877,7 @@ function setupAccounts(){
           cardChanged = true;
         }
       }
-      if(!balanceChanged && !cardChanged && !countryChanged){ document.getElementById('acct-edit-'+id).style.display='none'; toast('Sin cambios'); return; }
+      if(!balanceChanged && !cardChanged && !countryChanged && !iconChanged){ document.getElementById('acct-edit-'+id).style.display='none'; toast('Sin cambios'); return; }
       await loadAll();
       if(cardChanged) await generateDueCardPayments();
       await loadAll(); renderAll();
@@ -5741,9 +5891,11 @@ function setupAccounts(){
 function setupBudgets(){
   // Un solo guardado para toda la ventana: así ningún botón borra lo que escribiste (sin guardar) en otra sección
   async function saveAllBudgetInputs(){
-    const gen = parseFloat(document.getElementById('general-budget-input').value) || 0;
+    const autoOn = document.getElementById('general-budget-auto').checked;
+    const gen = autoOn ? (state.generalBudget || 0) : (parseFloat(document.getElementById('general-budget-input').value) || 0);   // con el automático activo, el límite manual se conserva
     const inc = parseFloat(document.getElementById('monthly-income-input').value) || 0;
     await idb.put('settings', {key:'generalBudget', value:gen});
+    await idb.put('settings', {key:'generalBudgetAuto', value:autoOn});
     await idb.put('settings', {key:'monthlyIncome', value:inc});
     const valueInputs = document.querySelectorAll('[data-budget-value]');
     for(const inp of valueInputs){
@@ -5760,6 +5912,11 @@ function setupBudgets(){
     }
     await loadAll(); renderAll();
   }
+  document.getElementById('general-budget-auto').addEventListener('change', ()=>{
+    const on = document.getElementById('general-budget-auto').checked;
+    document.getElementById('general-budget-input').disabled = on && state.monthlyIncome > 0;
+    renderGeneralBudgetSettings(false);
+  });
   document.getElementById('save-general-budget').addEventListener('click', async ()=>{
     await saveAllBudgetInputs();
     toast('Presupuesto general guardado');
@@ -5869,6 +6026,12 @@ function setupAjustes(){
     for(const a of state.accounts){ if(!(a.country||'').trim()){ a.country = home; await idb.put('accounts', a); } }
     await loadAll(); renderAll();
     toast('País asignado: ' + home);
+  });
+
+  document.getElementById('repeat-last-toggle').addEventListener('change', async (e)=>{
+    state.showRepeatLast = e.target.checked;
+    await idb.put('settings', {key:'showRepeatLast', value:state.showRepeatLast});
+    renderQkRepeat();
   });
 
   document.getElementById('dark-mode-toggle').addEventListener('change', async (e)=>{

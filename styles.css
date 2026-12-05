@@ -549,3 +549,19 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 /* ===== v57: banderas (fuente Twemoji Country Flags, CC BY 4.0, ver fonts/LICENSE.md) ===== */
 @font-face{font-family:"Twemoji Country Flags"; src:url("fonts/TwemojiCountryFlags.woff2") format("woff2"); unicode-range:U+1F1E6-1F1FF,U+1F3F4,U+E0062-E0063,U+E0065,U+E0067,U+E006C,U+E006E,U+E0073-E0074,U+E0077,U+E007F; font-display:swap;}
 .flag{font-family:"Twemoji Country Flags","Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;}
+
+/* v60: iconos en el selector de tipo */
+.type-btn{white-space:nowrap; padding-left:4px; padding-right:4px;}
+.type-ico{font-weight:800; font-size:1.05em; margin-right:2px;}
+
+/* ===== v61: iconos de cuentas (Lucide, ISC) ===== */
+.ico{display:inline-block; vertical-align:-3px; flex:none;}
+.acct-icon{display:inline-flex; margin-right:7px; color:var(--text-soft);}
+.acc-chip-grid{display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;}
+.acc-chip{display:inline-flex; align-items:center; gap:6px; padding:8px 11px; border-radius:20px; border:1px solid var(--rule-strong); background:var(--paper); color:var(--text-soft); font-size:13px; font-weight:600; max-width:100%;}
+.acc-chip span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:110px;}
+.acc-chip.selected{background:var(--ochre-soft); border-color:var(--ochre); color:var(--ochre);}
+.acc-chip-more{padding:8px 14px; font-size:15px;}
+.acc-icon-grid{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;}
+.acc-icon-btn{width:38px; height:38px; display:inline-flex; align-items:center; justify-content:center; border-radius:9px; border:1px solid var(--rule-strong); background:var(--paper); color:var(--text-soft);}
+.acc-icon-btn.selected{background:var(--ochre-soft); border-color:var(--ochre); color:var(--ochre);}
