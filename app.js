@@ -3375,7 +3375,7 @@ function renderCuentas(){
       div.innerHTML = `
         <div class="acct-main-row">
           <div data-detail="acct" data-detail-id="${a.id}" style="cursor:pointer;">
-            <div class="acct-name"><span class="acct-icon">${accIconSvg(accountIconKey(a),18)}</span>${a.isDefault?'⭐ ':''}${escapeHtml(a.name)}</div>
+            <div class="acct-name"><span class="acct-icon">${accIconHtml(accountIconKey(a),18)}</span>${a.isDefault?'⭐ ':''}${escapeHtml(a.name)}</div>
             <div class="acct-meta">${typeLabels[a.type]||cap(a.type)} ${a.country?'· '+escapeHtml(a.country):''} <span class="currency-badge">${a.currency}</span></div>
           </div>
           <div class="acct-right">
@@ -3427,49 +3427,50 @@ function renderCuentas(){
   }
 }
 
-/* ===== v61: iconos de cuentas (Lucide, licencia ISC: ver licenses/lucide.md) ===== */
+/* ===== v62: iconos de cuentas: emoji en círculo tintado, como las categorías ===== */
 const ACCOUNT_ICONS = {
-  'landmark':{label:'Banco', svg:'<path d="M10 18v-7" /><path d="M11.119 2.205a2 2 0 0 1 1.762 0l7.84 3.846A.5.5 0 0 1 20.5 7h-17a.5.5 0 0 1-.22-.949z" /><path d="M14 18v-7" /><path d="M18 18v-7" /><path d="M3 22h18" /><path d="M6 18v-7" />'},
-  'banknote':{label:'Efectivo', svg:'<rect width="20" height="12" x="2" y="6" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01M18 12h.01" />'},
-  'wallet':{label:'Cartera', svg:'<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />'},
-  'credit-card':{label:'Tarjeta', svg:'<rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /><path d="M6 14h2" />'},
-  'piggy-bank':{label:'Hucha', svg:'<path d="M11 17h3v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-3a3.16 3.16 0 0 0 2-2h1a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1h-1a5 5 0 0 0-2-4V3a4 4 0 0 0-3.2 1.6l-.3.4H11a6 6 0 0 0-6 6v1a5 5 0 0 0 2 4v3a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1z" /><path d="M16 10h.01" /><path d="M2 8v1a2 2 0 0 0 2 2h1" />'},
-  'vault':{label:'Reserva', svg:'<rect width="18" height="18" x="3" y="3" rx="2" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" /><path d="m7.9 7.9 2.7 2.7" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /><path d="m13.4 10.6 2.7-2.7" /><circle cx="7.5" cy="16.5" r=".5" fill="currentColor" /><path d="m7.9 16.1 2.7-2.7" /><circle cx="16.5" cy="16.5" r=".5" fill="currentColor" /><path d="m13.4 13.4 2.7 2.7" /><circle cx="12" cy="12" r="2" />'},
-  'globe':{label:'Otro país', svg:'<circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" />'},
-  'trending-up':{label:'Inversión', svg:'<path d="M16 7h6v6" /><path d="m22 7-8.5 8.5-5-5L2 17" />'},
-  'coins':{label:'Monedas', svg:'<path d="M13.744 17.736a6 6 0 1 1-7.48-7.48" /><path d="M15 6h1v4" /><path d="m6.134 14.768.866-.5 2 3.464" /><circle cx="16" cy="8" r="6" />'},
-  'hand-coins':{label:'Préstamo', svg:'<path d="M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17" /><path d="m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9" /><path d="m2 16 6 6" /><circle cx="16" cy="9" r="2.9" /><circle cx="6" cy="5" r="3" />'},
-  'house':{label:'Casa', svg:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />'},
-  'car':{label:'Coche', svg:'<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" /><circle cx="7" cy="17" r="2" /><path d="M9 17h6" /><circle cx="17" cy="17" r="2" />'},
-  'plane':{label:'Viajes', svg:'<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2" />'},
-  'shopping-cart':{label:'Compras', svg:'<path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18" /><path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25" /><circle cx="18" cy="20" r="2" /><circle cx="8" cy="20" r="2" />'},
-  'briefcase':{label:'Trabajo', svg:'<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /><rect width="20" height="14" x="2" y="6" rx="2" />'},
-  'gift':{label:'Regalos', svg:'<path d="M12 7v14" /><path d="M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8" /><path d="M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5" /><rect x="3" y="7" width="18" height="4" rx="1" />'},
-  'heart-pulse':{label:'Salud', svg:'<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" /><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27" />'},
-  'shield':{label:'Seguro', svg:'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />'},
-  'gem':{label:'Valor', svg:'<path d="M10.5 3 8 9l4 13 4-13-2.5-6" /><path d="M17 3a2 2 0 0 1 1.6.8l3 4a2 2 0 0 1 .013 2.382l-7.99 10.986a2 2 0 0 1-3.247 0l-7.99-10.986A2 2 0 0 1 2.4 7.8l2.998-3.997A2 2 0 0 1 7 3z" /><path d="M2 9h20" />'},
-  'handbag':{label:'Bolso', svg:'<path d="M2.048 18.566A2 2 0 0 0 4 21h16a2 2 0 0 0 1.952-2.434l-2-9A2 2 0 0 0 18 8H6a2 2 0 0 0-1.952 1.566z" /><path d="M8 11V6a4 4 0 0 1 8 0v5" />'},
-  'euro':{label:'Euro', svg:'<path d="M4 10h12" /><path d="M4 14h9" /><path d="M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2" />'},
-  'dollar-sign':{label:'Dólar', svg:'<path d="M12 3v18" /><path d="M17 5H9.5a1 1 0 0 0 0 7h5a1 1 0 0 1 0 7H6" />'},
-  'smartphone':{label:'Móvil', svg:'<rect x="6" y="2" width="12" height="20" rx="2" ry="2" /><path d="M12 18h.01" />'},
-  'building-2':{label:'Empresa', svg:'<path d="M10 12h4" /><path d="M10 8h4" /><path d="M14 21v-3a2 2 0 0 0-4 0v3" /><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2" /><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" />'},
-  'bitcoin':{label:'Cripto', svg:'<path d="M11.767 19.089c4.924.868 6.14-6.025 1.216-6.894m-1.216 6.894L5.86 18.047m5.908 1.042-.347 1.97m1.563-8.864c4.924.869 6.14-6.025 1.215-6.893m-1.215 6.893-3.94-.694m5.155-6.2L8.29 4.26m5.908 1.042.348-1.97M7.48 20.364l3.126-17.727" />'},
-  'graduation-cap':{label:'Estudios', svg:'<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z" /><path d="M22 10v6" /><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5" />'},
-  'star':{label:'Favorita', svg:'<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z" />'}
+  'landmark':{emoji:'🏦', label:'Banco', color:'#4E79A7'},
+  'banknote':{emoji:'💵', label:'Efectivo', color:'#59A14F'},
+  'wallet':{emoji:'👛', label:'Cartera', color:'#B07AA1'},
+  'credit-card':{emoji:'💳', label:'Tarjeta', color:'#E15759'},
+  'piggy-bank':{emoji:'🐷', label:'Hucha', color:'#F28E9B'},
+  'vault':{emoji:'🔒', label:'Reserva', color:'#76706C'},
+  'globe':{emoji:'🌎', label:'Otro país', color:'#3E8FB0'},
+  'trending-up':{emoji:'📈', label:'Inversión', color:'#2E8B6E'},
+  'coins':{emoji:'🪙', label:'Monedas', color:'#C9A227'},
+  'hand-coins':{emoji:'🤝', label:'Préstamo', color:'#9C755F'},
+  'house':{emoji:'🏠', label:'Casa', color:'#D98C4F'},
+  'car':{emoji:'🚗', label:'Coche', color:'#C0504D'},
+  'plane':{emoji:'✈️', label:'Viajes', color:'#4A90C2'},
+  'shopping-cart':{emoji:'🛒', label:'Compras', color:'#E39A2E'},
+  'briefcase':{emoji:'💼', label:'Trabajo', color:'#7A6A58'},
+  'gift':{emoji:'🎁', label:'Regalos', color:'#D4627A'},
+  'heart-pulse':{emoji:'🩺', label:'Salud', color:'#D9534F'},
+  'shield':{emoji:'🛡️', label:'Seguro', color:'#5B7FA6'},
+  'gem':{emoji:'💎', label:'Valor', color:'#5BA8C8'},
+  'handbag':{emoji:'👜', label:'Bolso', color:'#A66FA0'},
+  'euro':{emoji:'💶', label:'Euro', color:'#6BA36B'},
+  'dollar-sign':{emoji:'💲', label:'Dólar', color:'#4C9A5E'},
+  'smartphone':{emoji:'📱', label:'Móvil', color:'#5E6B8A'},
+  'building-2':{emoji:'🏢', label:'Empresa', color:'#6F7F8F'},
+  'bitcoin':{emoji:'₿', label:'Cripto', color:'#F2A33A'},
+  'graduation-cap':{emoji:'🎓', label:'Estudios', color:'#7C6BB0'},
+  'star':{emoji:'⭐', label:'Favorita', color:'#E2B33C'},
+  'atm':{emoji:'🏧', label:'Cajero', color:'#4E79A7'}
 };
 const ACCOUNT_TYPE_ICON = {efectivo:'banknote', banco:'landmark', ahorros:'piggy-bank', tarjeta_credito:'credit-card', otro:'wallet'};
 function accountIconKey(a){
   if(a && a.icon && ACCOUNT_ICONS[a.icon]) return a.icon;
   return ACCOUNT_TYPE_ICON[a && a.type] || 'wallet';
 }
-function accIconSvg(key, size){
+function accIconHtml(key, size){
   const ic = ACCOUNT_ICONS[key] || ACCOUNT_ICONS['wallet'];
-  const s = size || 18;
-  return `<svg class="ico" xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic.svg}</svg>`;
+  const s = size || 24;
+  return `<span class="acc-emoji" style="width:${s}px;height:${s}px;font-size:${Math.round(s*0.58)}px;background:${ic.color}26;">${ic.emoji}</span>`;
 }
 /* Selector de icono (edición de cuenta y alta): tocar uno lo marca; tocarlo otra vez vuelve al icono del tipo */
 function accountIconPickerHtml(selectedKey, attr){
-  return Object.keys(ACCOUNT_ICONS).map(k=>`<button type="button" class="acc-icon-btn ${k===selectedKey?'selected':''}" ${attr}="${k}" title="${ACCOUNT_ICONS[k].label}" aria-label="${ACCOUNT_ICONS[k].label}">${accIconSvg(k,20)}</button>`).join('');
+  return Object.keys(ACCOUNT_ICONS).map(k=>`<button type="button" class="acc-icon-btn ${k===selectedKey?'selected':''}" ${attr}="${k}" title="${ACCOUNT_ICONS[k].label}" aria-label="${ACCOUNT_ICONS[k].label}">${accIconHtml(k,20)}</button>`).join('');
 }
 function toggleIconPick(btn){
   const was = btn.classList.contains('selected');
@@ -3486,9 +3487,17 @@ function renderAccountIconGrid(){
   const g = document.getElementById('acc-icon-grid');
   if(g) g.innerHTML = accountIconPickerHtml('', 'data-acc-new-icon');
 }
+function updateQkCurrency(){
+  const el = document.getElementById('qk-amount-cur'); const sel = document.getElementById('qk-account');
+  if(!el || !sel) return;
+  const acc = state.accounts.find(x => String(x.id) === String(sel.value));
+  const meta = acc && CURRENCY_META[acc.currency];
+  el.textContent = meta ? meta.symbol : (acc ? acc.currency : '€');
+}
 function renderQkAccountGrid(){
   const grid = document.getElementById('qk-account-grid');
   if(!grid) return;
+  updateQkCurrency();
   const all = sortedAccounts();
   const cur = document.getElementById('qk-account').value;
   let shown = all;
@@ -3497,7 +3506,7 @@ function renderQkAccountGrid(){
     const sel = all.find(a=>String(a.id)===cur);
     if(sel && !shown.includes(sel)) shown = all.slice(0, QK_ACCOUNT_LIMIT-1).concat(sel);
   }
-  const chip = a=>`<button type="button" class="acc-chip ${String(a.id)===cur?'selected':''}" data-qk-acc-pick="${a.id}">${accIconSvg(accountIconKey(a),20)}<span>${escapeHtml(a.name)}</span></button>`;
+  const chip = a=>`<button type="button" class="acc-chip ${String(a.id)===cur?'selected':''}" data-qk-acc-pick="${a.id}">${accIconHtml(accountIconKey(a),20)}<span>${escapeHtml(a.name)}</span></button>`;
   const hasMore = all.length > QK_ACCOUNT_LIMIT + 1;
   grid.innerHTML = shown.map(chip).join('') + (hasMore ? `<button type="button" class="acc-chip acc-chip-more" data-qk-acc-more="1">${state.qkAccountsExpanded?'Menos':'+'}</button>` : '');
 }
