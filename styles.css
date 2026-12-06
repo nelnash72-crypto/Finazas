@@ -584,3 +584,10 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 .acc-use{display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border:1px solid var(--rule-strong); border-radius:20px; background:var(--paper); font-size:13px; font-weight:600; color:var(--text-soft); cursor:pointer; text-transform:none; letter-spacing:0;}
 .acc-use input{width:auto; margin:0; accent-color:var(--ink);}
 .acc-use:has(input:checked){background:var(--gold-soft); border-color:var(--gold); color:var(--text);}
+
+/* ===== v66: Saldo total + Gastado en una fila ===== */
+.sal-top{display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start;}
+.sal-top .balance-num{font-size:26px; margin:6px 0 2px; white-space:nowrap;}
+.sal-top .balance-num.spent{color:var(--ochre);}
+.sal-right{border-left:1px solid var(--rule); padding-left:12px; min-width:0;}
+.spent-period-btn{display:inline-flex; align-items:center; border:1px solid var(--rule-strong); background:var(--paper); color:var(--text-soft); border-radius:16px; padding:3px 10px; font-size:12px; font-weight:600; cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}

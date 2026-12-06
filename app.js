@@ -1080,6 +1080,47 @@ function renderPeriodBar(containerId, periodKey, onChange){
   }
 }
 
+/* ===== v66: "Gastado" junto al Saldo total; usa el mismo periodo que "Ingresos y gastos" ===== */
+function periodExpenseTotal(period){
+  const range = periodRange(period);
+  let sum = 0;
+  txInRange(countryTx(state.transactions), range.start, range.end).forEach(t=>{
+    if(t.kind==='income') return;
+    const acc = getAccount(t.accountId);
+    sum += toBase(t.amount, acc ? acc.currency : state.baseCurrency);
+  });
+  return sum;
+}
+function spentPeriodText(period){
+  const cur = periodRange(period);
+  const hit = MOV_QUICK.find(o=>{ const r = periodRange(movQuickPeriod(o.key)); return r.start===cur.start && r.end===cur.end; });
+  if(hit) return hit.key==='month' && state.useFinMonth ? 'Mes financiero' : hit.label;
+  return periodLabel(period);
+}
+function renderSpentTop(){
+  const num = document.getElementById('stat-spent-top'); if(!num) return;
+  num.textContent = fmtMoney(periodExpenseTotal(state.resumenPeriod));
+  document.getElementById('spent-period-btn').textContent = spentPeriodText(state.resumenPeriod) + ' ▾';
+}
+function renderSpentSheet(){
+  const el = document.getElementById('spent-quick'); if(!el) return;
+  const cur = periodRange(state.resumenPeriod);
+  el.innerHTML = MOV_QUICK.map(o=>{
+    const r = periodRange(movQuickPeriod(o.key));
+    return `<button type="button" class="date-chip${r.start===cur.start && r.end===cur.end ? ' active' : ''}" data-spent-quick="${o.key}">${o.key==='month' && state.useFinMonth ? 'Mes financiero' : o.label}</button>`;
+  }).join('');
+  renderPeriodBar('spent-pbar', 'resumenPeriod', ()=>{ renderResumen(); renderSpentSheet(); });
+}
+function openSpentSheet(){
+  renderSpentSheet();
+  document.getElementById('spent-overlay').style.display = 'flex';
+  pushOverlayState();
+}
+function closeSpentSheet(){
+  const ov = document.getElementById('spent-overlay');
+  if(ov.style.display==='flex'){ ov.style.display = 'none'; history.back(); }
+}
+
 /* ================= Rendering: Resumen ================= */
 function renderResumen(){
   renderFinMonthRow();
@@ -1116,6 +1157,7 @@ function renderResumen(){
   renderNetWorth();
   renderPaymentAlerts();
   renderCashflow();
+  renderSpentTop();
 
   if(document.getElementById('resumen-period')){
     renderPeriodBar('resumen-period', 'resumenPeriod', renderResumen);
@@ -1190,8 +1232,17 @@ const RESUMEN_BLOCKS_META = [
 ];
 const RESUMEN_BLOCK_HTML = {
   saldo: `<div class="card">
-      <div class="balance-label">Saldo total</div>
-      <div class="balance-num" id="stat-balance">€0,00</div>
+      <div class="sal-top">
+        <div class="sal-left">
+          <div class="balance-label">Saldo total</div>
+          <div class="balance-num" id="stat-balance">€0,00</div>
+        </div>
+        <div class="sal-right">
+          <div class="balance-label">Gastado</div>
+          <div class="balance-num spent" id="stat-spent-top" data-detail="pexp" style="cursor:pointer;">€0,00</div>
+          <button type="button" class="spent-period-btn" id="spent-period-btn">Mes actual ▾</button>
+        </div>
+      </div>
       <div class="balance-sub" id="balance-sub"></div>
       <div class="trend-head" id="trend-head"></div>
       <svg class="balance-trend" id="balance-trend" viewBox="0 0 300 110"></svg>
@@ -3266,6 +3317,13 @@ function setupSelection(){
   document.getElementById('mov-filter-close').addEventListener('click', closeMovFilter);
   document.getElementById('mov-filter-clear').addEventListener('click', clearAllMovFilters);
   document.getElementById('mov-filter-overlay').addEventListener('click', (e)=>{ if(e.target.id==='mov-filter-overlay') closeMovFilter(); });
+  document.getElementById('spent-overlay').addEventListener('click', (e)=>{ if(e.target.id==='spent-overlay') closeSpentSheet(); });
+  document.getElementById('spent-close').addEventListener('click', closeSpentSheet);
+  document.addEventListener('click', (e)=>{
+    if(e.target.closest('#spent-period-btn')){ openSpentSheet(); return; }
+    const q = e.target.closest('[data-spent-quick]');
+    if(q){ state.resumenPeriod = movQuickPeriod(q.dataset.spentQuick); renderResumen(); renderSpentSheet(); }
+  });
   document.getElementById('mov-chips').addEventListener('click', (e)=>{
     const b = e.target.closest('[data-clear-filter]'); if(b) clearMovFilter(b.dataset.clearFilter);
   });
