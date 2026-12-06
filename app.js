@@ -1638,15 +1638,20 @@ function projectCardPaymentOccurrences(a, fromDate, toDate, cardCharges){
   }
   return out;
 }
-function computeMonthFixedProjection(monthStart, monthEnd){
-  let total = 0;
+function monthPendingFixedItems(monthStart, monthEnd){
+  const items = [];
   state.recurring.forEach(r=>{
     if(r.isTransfer || r.kind!=='expense') return;
-    projectRecurringOccurrences(r, monthStart, monthEnd).forEach(o=>{ total += toBase(o.amount, o.currency); });
+    projectRecurringOccurrences(r, monthStart, monthEnd).forEach(o=>items.push(o));
   });
   state.installments.forEach(it=>{
-    projectInstallmentOccurrences(it, monthStart, monthEnd).forEach(o=>{ total += toBase(o.amount, o.currency); });
+    projectInstallmentOccurrences(it, monthStart, monthEnd).forEach(o=>items.push(o));
   });
+  return items.sort((a,b)=> a.date.localeCompare(b.date));
+}
+function computeMonthFixedProjection(monthStart, monthEnd){
+  let total = 0;
+  monthPendingFixedItems(monthStart, monthEnd).forEach(o=>{ total += toBase(o.amount, o.currency); });
   return total;
 }
 function cashflowWindow(range){
@@ -2256,6 +2261,7 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
     else variableTotal += amt;
   });
   const pending = pendingFixed || 0;
+  const billedFixed = fixedTotal;
   fixedTotal += pending;
   const total = fixedTotal + variableTotal;
   const limit = effectiveGeneralBudget();
@@ -2282,8 +2288,7 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
   const totalDaysInMonth = new Date(today.getFullYear(), today.getMonth()+1, 0).getDate();
   const daysRemaining = totalDaysInMonth - today.getDate() + 1;
   const freeForVariables = limit - fixedTotal;
-  const dailyBaseline = freeForVariables / totalDaysInMonth;
-  const dailyRemaining = (freeForVariables - variableTotal) / daysRemaining;
+    const dailyRemaining = (freeForVariables - variableTotal) / daysRemaining;
 
   const todayStr = todayISO();
   let todaySpent = 0;
@@ -2299,19 +2304,21 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
   const noMarginToday = todayAllowance <= 0;
   const todayLeft = todayAllowance - todaySpent;
 
+  const chipStyle = 'cursor:pointer; flex:1; min-width:0; padding:8px 10px; background:var(--paper); border:1px solid var(--rule); border-radius:8px;';
   el.innerHTML = `
     <div${elId ? ' style="padding-bottom:14px; border-bottom:1px solid var(--rule);"' : ''}>
-      <div class="budget-top" data-detail="all" style="cursor:pointer;" title="Ver movimientos"><div class="budget-cat">${elId ? 'Presupuesto general' : 'Gastado este mes'}</div><div class="budget-nums">${fmtMoney(total)} / ${fmtMoney(limit)}</div></div>
+      <div class="budget-top bg-top" data-detail="all" style="cursor:pointer;" title="Ver movimientos"><div class="bg-title">${elId ? 'Presupuesto general' : ''}</div><div class="bg-nums">${fmtMoney(total)} <span class="bg-of">/ ${fmtMoney(limit)}</span></div></div>
       <div class="budget-track"><div class="budget-fill ${over?'over':(warn?'warn':'')}" style="width:${pct}%"></div></div>
-      <div class="stat-sub" style="margin-top:8px; color:${remaining<0?'var(--over)':'var(--text-soft)'};">${remaining<0 ? 'Te pasaste por '+fmtMoney(Math.abs(remaining)) : 'Te queda '+fmtMoney(remaining)}</div>
-      <div style="display:flex; gap:20px; margin-top:12px;">
-        <div class="stat-sub" data-detail="fixed" style="cursor:pointer; text-decoration:underline dotted var(--rule-strong); text-underline-offset:4px;">🔁 Fijos: <strong style="color:var(--text);">${fmtMoney(fixedTotal)}</strong>${pending>0.004 ? ` <span class="muted">(incluye ${fmtMoney(pending)} aún no facturados)</span>` : ''}</div>
-        <div class="stat-sub" data-detail="variable" style="cursor:pointer; text-decoration:underline dotted var(--rule-strong); text-underline-offset:4px;">✏️ Variables: <strong style="color:var(--text);">${fmtMoney(variableTotal)}</strong></div>
+      <div class="bg-left" style="color:${remaining<0?'var(--over)':'var(--text-soft)'};">${remaining<0 ? 'Te pasaste por '+fmtMoney(Math.abs(remaining)) : 'Te quedan '+fmtMoney(remaining)}</div>
+      <div class="bg-chips" style="display:flex; gap:8px; margin-top:12px;">
+        <div class="bg-chip" data-detail="fixed" style="${chipStyle}" title="Ver fijos ya facturados"><div class="stat-sub">🔁 Fijos facturados</div><div class="bg-chip-num">${fmtMoney(billedFixed)}</div></div>
+        <div class="bg-chip" data-detail="pendfixed" style="${chipStyle}" title="Ver lo que falta por facturar"><div class="stat-sub">⏳ Por facturar</div><div class="bg-chip-num">${fmtMoney(pending)}</div></div>
+        <div class="bg-chip" data-detail="variable" style="${chipStyle}" title="Ver gastos variables"><div class="stat-sub">✏️ Variables</div><div class="bg-chip-num">${fmtMoney(variableTotal)}</div></div>
       </div>
       <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--rule);">
-        <div class="stat-label">Presupuesto diario libre <span class="muted" style="text-transform:none; font-weight:500;">(descontando fijos)</span></div>
+        <div class="stat-label">Presupuesto diario libre</div>
         <div class="balance-num" style="font-size:26px; margin:6px 0 2px; color:${dailyRemaining<0?'var(--over)':'var(--text)'};">${fmtMoney(dailyRemaining)}<span style="font-size:14px; color:var(--text-soft); font-weight:500;"> /día</span></div>
-        <div class="stat-sub">Para ${daysRemaining===1?'el último día':'los '+daysRemaining+' días'} que ${daysRemaining===1?'queda':'quedan'} del mes · si lo repartes parejo desde el día 1: ${fmtMoney(dailyBaseline)}/día</div>
+        <div class="stat-sub">${daysRemaining===1?'Último día del mes':daysRemaining+' días restantes'}</div>
       </div>
       <div style="margin-top:12px; padding:10px 14px; background:var(--paper); border:1px solid var(--rule); border-radius:8px; display:flex; justify-content:space-between; align-items:center;">
         <div class="stat-sub">Hoy: gastaste <strong style="color:var(--text);">${fmtMoney(todaySpent)}</strong>${noMarginToday ? '' : ' de '+fmtMoney(todayAllowance)}</div>
@@ -2369,9 +2376,16 @@ function detail_monthExpenses(req, d){
   let list = items, extra = '';
   d.title = 'Gastos del mes';
   if(req.type==='fixed'){
-    list = items.filter(isFixed); d.title = '🔁 Gastos fijos del mes';
-    const pending = computeMonthFixedProjection(mStart, mEnd);
-    if(pending > 0.004) extra = ` · Aún sin facturar este mes: ${fmtMoney(pending)}`;
+    list = items.filter(isFixed); d.title = '🔁 Fijos facturados del mes';
+  } else if(req.type==='pendfixed'){
+    const pend = monthPendingFixedItems(mStart, mEnd);
+    d.title = '⏳ Por facturar este mes';
+    let tot = 0; pend.forEach(o=>{ tot += toBase(o.amount, o.currency); });
+    d.summary = `${pend.length} ${pend.length===1?'pago pendiente':'pagos pendientes'} · Total: <strong style="color:var(--text);">${fmtMoney(tot)}</strong>`;
+    d.html = pend.length
+      ? pend.map(o=>`<div class="budget-row"><div class="budget-top"><div class="budget-cat">${escapeHtml(o.label)}</div><div class="ledger-amount expense">−${fmtMoney(toBase(o.amount, o.currency)).replace('-','')}</div></div><div class="stat-sub">${fmtDate(o.date)}</div></div>`).join('')
+      : '<div class="empty-note">No queda nada por facturar este mes.</div>';
+    return;
   } else if(req.type==='variable'){
     list = items.filter(t=>!isFixed(t)); d.title = '✏️ Gastos variables del mes';
   } else if(req.type==='cat'){
@@ -2551,6 +2565,7 @@ function detail_compare(req, d){
 const DETAIL_BUILDERS = {
   all: detail_monthExpenses,
   fixed: detail_monthExpenses,
+  pendfixed: detail_monthExpenses,
   variable: detail_monthExpenses,
   cat: detail_monthExpenses,
   pcat: detail_periodTx,

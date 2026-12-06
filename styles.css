@@ -591,3 +591,14 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 .sal-top .balance-num.spent{color:var(--ochre);}
 .sal-right{border-left:1px solid var(--rule); padding-left:12px; min-width:0;}
 .spent-period-btn{display:inline-flex; align-items:center; border:1px solid var(--rule-strong); background:var(--paper); color:var(--text-soft); border-radius:16px; padding:3px 10px; font-size:12px; font-weight:600; cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+
+/* v67: tarjeta Presupuesto general */
+.bg-section-title{font-size:20px !important;}
+.bg-top{align-items:baseline; margin-bottom:10px; justify-content:flex-start; flex-wrap:wrap;}
+.bg-title{font-weight:600; font-size:18px;}
+.bg-nums{font-family:var(--font-mono); font-size:24px; font-weight:600; color:var(--text); line-height:1.1; max-width:100%;}
+.bg-nums .bg-of{font-size:16px; font-weight:500; color:var(--text-soft);}
+.bg-left{margin-top:9px; font-size:15px; font-weight:600;}
+.bg-chip-num{font-family:var(--font-mono); font-size:17px; font-weight:600; margin-top:3px; color:var(--text);}
+.bg-chips .stat-sub{font-size:11.5px; line-height:1.25;}
+.bg-chip{display:flex; flex-direction:column; justify-content:space-between;}
