@@ -158,7 +158,7 @@ let state = {
   lastAccountId:null,
   recDebtMode:'payment',
   goals:[], recurring:[], reminders:[], debts:[], installments:[], shortcuts:[],
-  lastBackupDate:null, backupReminderShown:false, qkEditTxId:null, qkEditTrId:null, accentColor:'#A5842E', darkMode:false, textScale:100, iconPickerTarget:null, qkAccountsExpanded:false, showRepeatLast:false, generalBudget:0, generalBudgetAuto:false,
+  lastBackupDate:null, backupReminderShown:false, qkEditTxId:null, qkEditTrId:null, accentColor:'#A5842E', darkMode:false, textScale:100, iconPickerTarget:null, qkAccountsExpanded:false, showRepeatLast:false, generalBudget:0, generalBudgetAuto:false, countryBudgets:{},
   finStartDay:12, useFinMonth:false, defaultCountry:'España', countryFilter:'',
   resumenPeriod:{mode:'month', ref:todayISO()},
   movPeriod:{mode:'all', ref:todayISO()},
@@ -267,6 +267,8 @@ async function loadAll(){
   state.lastAccountId = lastAccSetting ? lastAccSetting.value : null;
   const generalBudgetAutoSetting = settings.find(s=>s.key==='generalBudgetAuto');
   state.generalBudgetAuto = !!(generalBudgetAutoSetting && generalBudgetAutoSetting.value);
+  const countryBudgetsSetting = settings.find(s=>s.key==='countryBudgets');
+  state.countryBudgets = (countryBudgetsSetting && countryBudgetsSetting.value && typeof countryBudgetsSetting.value==='object') ? countryBudgetsSetting.value : {};
   const generalBudgetSetting = settings.find(s=>s.key==='generalBudget');
   state.generalBudget = generalBudgetSetting ? generalBudgetSetting.value : 0;
   const accentSetting = settings.find(s=>s.key==='accentColor');
@@ -1639,13 +1641,13 @@ function projectCardPaymentOccurrences(a, fromDate, toDate, cardCharges){
   return out;
 }
 function monthPendingFixedItems(monthStart, monthEnd){
-  const items = [];
+  const items = [];   // solo los de las cuentas del país activo (si hay filtro)
   state.recurring.forEach(r=>{
     if(r.isTransfer || r.kind!=='expense') return;
-    projectRecurringOccurrences(r, monthStart, monthEnd).forEach(o=>items.push(o));
+    projectRecurringOccurrences(r, monthStart, monthEnd).forEach(o=>{ if(accPassesCountry(o.accountId)) items.push(o); });
   });
   state.installments.forEach(it=>{
-    projectInstallmentOccurrences(it, monthStart, monthEnd).forEach(o=>items.push(o));
+    projectInstallmentOccurrences(it, monthStart, monthEnd).forEach(o=>{ if(accPassesCountry(o.accountId)) items.push(o); });
   });
   return items.sort((a,b)=> a.date.localeCompare(b.date));
 }
@@ -2224,9 +2226,66 @@ function effectiveGeneralBudget(){
   if(state.generalBudgetAuto && state.monthlyIncome > 0) return Math.max(0, state.monthlyIncome - transferTargetsTotal());
   return state.generalBudget || 0;
 }
+/* Reparto del límite general por país: {claveDelPais: {mode:'fixed'|'percent', value}}; el % es sobre el límite general */
+function countryBudgetAmount(key){
+  const c = state.countryBudgets && state.countryBudgets[key];
+  if(!c) return 0;
+  const v = Number(c.value) || 0;
+  return c.mode==='percent' ? v/100*effectiveGeneralBudget() : v;
+}
+/* Límite que se ve ahora: el total en "Todos"; el del país si hay filtro (0 = sin límite para ese país) */
+function generalLimitForView(){
+  const f = activeCountryFilter();
+  if(!f) return {limit: effectiveGeneralBudget(), scoped:false, label:''};
+  if(f===COUNTRY_NONE) return {limit:0, scoped:true, label:'Sin país'};
+  return {limit: countryBudgetAmount(f), scoped:true, label: countryFilterLabel()};
+}
+function renderCountryBudgetsEditor(){
+  const box = document.getElementById('country-budgets-editor');
+  if(!box) return;
+  const {countries} = countryOptions();
+  if(countries.length < 2){ box.innerHTML = ''; return; }
+  const sel = 'font-family:var(--font-body); font-size:12.5px; font-weight:500; border:1px solid var(--rule-strong); border-radius:7px; padding:5px 6px; background:var(--paper);';
+  box.innerHTML = `
+    <div class="section-title" style="font-size:15px;">Reparto por país <span class="muted">Opcional</span></div>
+    <div class="settings-desc" style="margin-bottom:10px;">Al elegir un país, «Presupuesto general» usa su parte. En «Todos» se ve el límite total.</div>
+    ${countries.map(c=>{
+      const k = countryKey(c), cfg = (state.countryBudgets||{})[k] || {};
+      return `<div class="rate-row" style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
+        <div style="flex:1; font-weight:500;">${escapeHtml(c)}</div>
+        <input type="number" min="0" step="any" data-cb-value="${escapeHtml(k)}" value="${cfg.value ? cfg.value : ''}" placeholder="0" style="width:90px;">
+        <select data-cb-mode="${escapeHtml(k)}" style="${sel}"><option value="fixed" ${cfg.mode!=='percent'?'selected':''}>€</option><option value="percent" ${cfg.mode==='percent'?'selected':''}>% del límite</option></select>
+      </div>`;
+    }).join('')}
+    <div class="stat-sub" id="cb-summary" style="margin-top:4px;"></div>`;
+  updateCountryBudgetsSummary();
+}
+function readCountryBudgetsFromDom(){
+  const out = {};
+  document.querySelectorAll('[data-cb-value]').forEach(inp=>{
+    const k = inp.dataset.cbValue, v = parseFloat(inp.value) || 0;
+    if(v<=0) return;
+    const m = document.querySelector(`[data-cb-mode="${k}"]`);
+    out[k] = {mode: m && m.value==='percent' ? 'percent' : 'fixed', value: v};
+  });
+  return out;
+}
+function updateCountryBudgetsSummary(){
+  const el = document.getElementById('cb-summary');
+  if(!el) return;
+  const T = effectiveGeneralBudget(), cb = readCountryBudgetsFromDom();
+  let sum = 0;
+  Object.keys(cb).forEach(k=>{ sum += cb[k].mode==='percent' ? cb[k].value/100*T : cb[k].value; });
+  if(!Object.keys(cb).length || !T){ el.textContent = ''; return; }
+  const diff = T - sum;
+  el.textContent = Math.abs(diff) < 0.005 ? `Repartido: ${fmtMoney(sum)} de ${fmtMoney(T)}` : (diff>0 ? `Repartido: ${fmtMoney(sum)} de ${fmtMoney(T)} · faltan ${fmtMoney(diff)} por repartir` : `Repartido: ${fmtMoney(sum)} de ${fmtMoney(T)} · te pasas ${fmtMoney(-diff)}`);
+}
 function renderGeneralBudgetSettings(syncFromState = true){
   const input = document.getElementById('general-budget-input'), cb = document.getElementById('general-budget-auto'), note = document.getElementById('general-budget-auto-note');
   if(!input || !cb || !note) return;
+  const cbBox = document.getElementById('country-budgets-editor');
+  if(syncFromState && cbBox && !cbBox.contains(document.activeElement)) renderCountryBudgetsEditor();
+  else updateCountryBudgetsSummary();
   const canAuto = state.monthlyIncome > 0;
   const auto = state.generalBudgetAuto;
   if(syncFromState && document.activeElement !== cb) cb.checked = auto;
@@ -2264,13 +2323,14 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
   const billedFixed = fixedTotal;
   fixedTotal += pending;
   const total = fixedTotal + variableTotal;
-  const limit = effectiveGeneralBudget();
+  const view = generalLimitForView();
+  const limit = view.limit;
   const remaining = limit - total;
 
   if(!limit){
     if(elId){ el.innerHTML = ''; return; }
     el.innerHTML = `
-      <div class="stat-sub" style="margin-bottom:10px;">Fija un límite mensual en «Editar presupuestos» para ver cuánto te queda libre.</div>
+      <div class="stat-sub" style="margin-bottom:10px;">${view.scoped ? 'Sin límite para '+escapeHtml(view.label)+'. Repártelo por país en «Editar presupuestos».' : 'Fija un límite mensual en «Editar presupuestos» para ver cuánto te queda libre.'}</div>
       <div class="budget-row" style="border:none; padding:0;">
         <div class="budget-top"><div class="budget-cat">Fijos (recurrentes y cuotas)</div><div class="budget-nums">${fmtMoney(fixedTotal)}</div></div>
       </div>
@@ -3621,7 +3681,7 @@ function renderPresupuestos(){
   renderGeneralBudget(monthExpenses, undefined, computeMonthFixedProjection(mStart, mEnd));
   renderCardCashLine('presupuestos-card-cash', mStart, mEnd);
   const pcn = document.getElementById('presupuestos-country-note');
-  if(pcn){ const lab = countryFilterLabel(); pcn.style.display = lab ? 'block' : 'none'; pcn.textContent = lab ? `Solo gasto de ${lab}. Los límites son el total, de todos los países.` : ''; }
+  if(pcn){ const lab = countryFilterLabel(); pcn.style.display = lab ? 'block' : 'none'; pcn.textContent = lab ? `Solo gasto de ${lab}. Los límites por categoría son el total, de todos los países.` : ''; }
   const cardLater = cardCashView(mStart, mEnd).laterByCat;
 
   const incomeInput = document.getElementById('monthly-income-input');
@@ -6027,6 +6087,7 @@ function setupBudgets(){
     await idb.put('settings', {key:'generalBudget', value:gen});
     await idb.put('settings', {key:'generalBudgetAuto', value:autoOn});
     await idb.put('settings', {key:'monthlyIncome', value:inc});
+    if(document.querySelector('[data-cb-value]')) await idb.put('settings', {key:'countryBudgets', value:readCountryBudgetsFromDom()});
     const valueInputs = document.querySelectorAll('[data-budget-value]');
     for(const inp of valueInputs){
       const catId = Number(inp.dataset.budgetValue);
@@ -6047,6 +6108,8 @@ function setupBudgets(){
     document.getElementById('general-budget-input').disabled = on && state.monthlyIncome > 0;
     renderGeneralBudgetSettings(false);
   });
+  const cbBoxEl = document.getElementById('country-budgets-editor');
+  if(cbBoxEl) cbBoxEl.addEventListener('input', updateCountryBudgetsSummary);
   document.getElementById('save-general-budget').addEventListener('click', async ()=>{
     await saveAllBudgetInputs();
     toast('Presupuesto general guardado');
