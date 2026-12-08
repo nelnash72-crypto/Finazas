@@ -159,7 +159,7 @@ let state = {
   recDebtMode:'payment',
   goals:[], recurring:[], reminders:[], debts:[], installments:[], shortcuts:[],
   lastBackupDate:null, backupReminderShown:false, qkEditTxId:null, qkEditTrId:null, accentColor:'#A5842E', darkMode:false, textScale:100, iconPickerTarget:null, qkAccountsExpanded:false, showRepeatLast:false, generalBudget:0, generalBudgetAuto:false, countryBudgets:{},
-  finStartDay:12, useFinMonth:false, defaultCountry:'España', countryFilter:'',
+  finStartDay:12, useFinMonth:false, defaultCountry:'España', countryFilter:'', scopes:{},
   resumenPeriod:{mode:'month', ref:todayISO()},
   movPeriod:{mode:'all', ref:todayISO()},
   movGroup:'date', selMode:false, sel:new Set(), collapsedCats:new Set(),
@@ -284,10 +284,19 @@ async function loadAll(){
   const defCountrySetting = settings.find(s=>s.key==='defaultCountry');
   state.defaultCountry = defCountrySetting ? String(defCountrySetting.value||'') : 'España';
   const cfSetting = settings.find(s=>s.key==='countryFilter');
-  state.countryFilter = cfSetting ? String(cfSetting.value||'') : '';
   const finModeSetting = settings.find(s=>s.key==='useFinMonth');
-  state.useFinMonth = !!(finModeSetting && finModeSetting.value);
-  syncFinModes();
+  const scopesSetting = settings.find(s=>s.key==='viewScopes');
+  {
+    // v69: país y Mes/Mes financiero propios de cada pantalla. Sin datos nuevos: el Resumen hereda lo que había y las demás empiezan en Todos.
+    const oldCountry = cfSetting ? String(cfSetting.value||'') : '', oldFin = !!(finModeSetting && finModeSetting.value);
+    const saved = (scopesSetting && scopesSetting.value && typeof scopesSetting.value==='object') ? scopesSetting.value : null;
+    state.scopes = {};
+    SCOPE_NAMES.forEach(n=>{
+      const v = saved && saved[n];
+      state.scopes[n] = v ? {country:String(v.country||''), fin:!!v.fin} : {country: n==='resumen' ? oldCountry : '', fin: oldFin};
+    });
+    applyScope(scopeForView(currentView));
+  }
   const resumenLayoutSetting = settings.find(s=>s.key==='resumenLayout');
   state.resumenLayout = resumenLayoutSetting ? resumenLayoutSetting.value : defaultResumenLayout();
   if(!settings.find(s=>s.key==='resumenLayoutV42')){
@@ -996,16 +1005,33 @@ function monthRangeFor(refISO){
   return {start: toISO(startOfMonth(d)), end: toISO(endOfMonth(d))};
 }
 function currentMonthRange(){ return monthRangeFor(todayISO()); }
-function syncFinModes(){
-  ['resumenPeriod','movPeriod'].forEach(k=>{
+/* ===== v69: filtros (país y Mes / Mes financiero) propios de cada pantalla ===== */
+const SCOPE_NAMES = ['resumen','movimientos','analisis','mas'];
+/* Cuentas y Ajustes usan el filtro del Resumen, como siempre */
+function scopeForView(view){ return {resumen:'resumen', movimientos:'movimientos', presupuestos:'analisis', mas:'mas'}[view] || 'resumen'; }
+function applyScope(name){
+  const sc = (state.scopes && state.scopes[name]) || {country:'', fin:false};
+  state.countryFilter = sc.country || ''; state.useFinMonth = !!sc.fin;
+  if(name==='resumen') syncFinModes(['resumenPeriod']);
+  if(name==='movimientos') syncFinModes(['movPeriod']);
+}
+/* Ejecuta fn con el filtro de esa pantalla y deja todo como estaba */
+function withScope(name, fn){
+  const prev = {c: state.countryFilter, f: state.useFinMonth};
+  applyScope(name);
+  try{ return fn(); }
+  finally{ state.countryFilter = prev.c; state.useFinMonth = prev.f; }
+}
+async function setScope(name, patch){
+  state.scopes[name] = {...(state.scopes[name]||{country:'', fin:false}), ...patch};
+  if(name===scopeForView(currentView)) applyScope(name);
+  try{ await idb.put('settings', {key:'viewScopes', value:state.scopes}); }catch(e){}
+}
+function syncFinModes(keys){
+  (keys || ['resumenPeriod','movPeriod']).forEach(k=>{
     const p = state[k];
     if(p && (p.mode==='month' || p.mode==='fmonth')) state[k] = {...p, mode: state.useFinMonth ? 'fmonth' : 'month'};
   });
-}
-async function setUseFinMonth(on){
-  state.useFinMonth = !!on;
-  syncFinModes();
-  try{ await idb.put('settings', {key:'useFinMonth', value:state.useFinMonth}); }catch(e){}
 }
 function periodRange(period){
   if(period.mode === 'all') return {start: firstActivityDate(), end: lastActivityDate()};   // v54: todo el historial (incluye fechas futuras)
@@ -1124,7 +1150,8 @@ function closeSpentSheet(){
 }
 
 /* ================= Rendering: Resumen ================= */
-function renderResumen(){
+function renderResumen(){ return withScope('resumen', renderResumenBody); }
+function renderResumenBody(){
   renderFinMonthRow();
   renderQuickAdd();
   renderResumenBlocksContainer();
@@ -1156,7 +1183,6 @@ function renderResumen(){
     document.getElementById('toggle-hidden-accts').textContent = includeHidden ? 'Ocultar cuentas ocultas' : 'Mostrar cuentas ocultas';
   }
 
-  renderNetWorth();
   renderPaymentAlerts();
   renderCashflow();
   renderSpentTop();
@@ -1464,10 +1490,27 @@ function renderCountryRow(){
   }
   row.innerHTML = `<div class="period-modes">${chip('', 'Todos', '<span class="flag">🌍</span> ')}${countries.map(c=>chip(countryKey(c), c, flagHtml(c))).join('')}${hasNone?chip(COUNTRY_NONE, 'Sin país'):''}</div>`;
   row.querySelectorAll('[data-country]').forEach(b=> b.addEventListener('click', async ()=>{
-    await setCountryFilter(b.dataset.country);
+    await setScope('resumen', {country: b.dataset.country});
     renderAll();
   }));
   return extra;
+}
+/* Filas compactas (solo banderas) de Movimientos, Análisis y Más; cada una con su propio filtro */
+function renderScopeRows(name){
+  const slots = {movimientos:{country:'scope-movimientos', fin:'scope-movimientos'}, analisis:{country:'scope-analisis', fin:'scope-analisis-fin'}, mas:{country:'scope-mas', fin:null}}[name];
+  if(!slots) return;
+  const {countries, hasNone} = countryOptions();
+  const f = activeCountryFilter();
+  const chip = (val, label, inner)=>`<button type="button" class="pm-btn pm-flag ${f===val?'active':''}" data-scope-country="${escapeHtml(val)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="${f===val?'true':'false'}">${inner}</button>`;
+  const countryHtml = (countries.length + (hasNone?1:0) < 2) ? '' :
+    `<div class="period-modes">${chip('','Todos','<span class="flag">🌍</span>')}${countries.map(c=>chip(countryKey(c), c, flagHtml(c).trim() || escapeHtml(c.slice(0,3)))).join('')}${hasNone?chip(COUNTRY_NONE,'Sin país','∅'):''}</div>`;
+  const fin = !!state.useFinMonth;
+  const finHtml = `<div class="period-modes"><button type="button" class="pm-btn ${!fin?'active':''}" data-scope-fin="month">Mes</button><button type="button" class="pm-btn ${fin?'active':''}" data-scope-fin="fmonth">Mes fin.</button></div>`;
+  const put = (id, html)=>{ const el = document.getElementById(id); if(!el) return null; el.innerHTML = html; el.style.display = html ? '' : 'none'; return el; };
+  const bind = el=>{ if(!el) return; el.querySelectorAll('[data-scope-country]').forEach(b=> b.addEventListener('click', async ()=>{ await setScope(name, {country:b.dataset.scopeCountry}); renderAll(); }));
+    el.querySelectorAll('[data-scope-fin]').forEach(b=> b.addEventListener('click', async ()=>{ await setScope(name, {fin:b.dataset.scopeFin==='fmonth'}); renderAll(); })); };
+  if(slots.fin===slots.country){ bind(put(slots.country, countryHtml + finHtml)); }
+  else { bind(put(slots.country, countryHtml)); if(slots.fin) bind(put(slots.fin, finHtml)); }
 }
 function renderFinMonthRow(){
   const countryExtra = renderCountryRow();
@@ -1478,7 +1521,7 @@ function renderFinMonthRow(){
   const f = x=>new Date(x+'T00:00:00').toLocaleDateString('es-ES',{day:'2-digit',month:'short'});
   row.innerHTML = `<div class="period-modes"><button type="button" class="pm-btn ${!fin?'active':''}" data-fin="month">Mes</button><button type="button" class="pm-btn ${fin?'active':''}" data-fin="fmonth">Mes financiero</button></div>`;
   row.querySelectorAll('[data-fin]').forEach(b=> b.addEventListener('click', async ()=>{
-    await setUseFinMonth(b.dataset.fin==='fmonth');
+    await setScope('resumen', {fin: b.dataset.fin==='fmonth'});
     renderAll();
   }));
   // fechas del mes financiero (y equivalente en la moneda del país): línea pequeña, debajo de los selectores
@@ -1786,10 +1829,6 @@ function countryFilterLabel(){
   if(!f) return '';
   if(f===COUNTRY_NONE) return 'Sin país';
   return countryOptions().countries.find(c=>countryKey(c)===f) || '';
-}
-async function setCountryFilter(v){
-  state.countryFilter = v || '';
-  try{ await idb.put('settings', {key:'countryFilter', value:state.countryFilter}); }catch(e){}
 }
 /* Moneda "del país": la más usada entre las cuentas de ese país (empate: la primera). Sin país: la moneda base. */
 function countryCurrency(country){
@@ -2388,6 +2427,16 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
   `;
 }
 
+/* Orden por consumo: arriba lo que más se ha llenado (incluye los pasados del límite), luego lo que gastó sin límite,
+   y al final lo que está en cero. A igual consumo se respeta tu orden manual (sort estable). */
+function sortByConsumption(cats, spentMap){
+  const rank = c=>{
+    const spent = spentMap[c.id] || 0, limit = state.budgets[c.id] || 0;
+    if(spent<=0.004) return {g:2, v:0};
+    return limit>0 ? {g:0, v:spent/limit} : {g:1, v:spent};
+  };
+  return cats.map((c,i)=>({c, i, r:rank(c)})).sort((a,b)=> a.r.g-b.r.g || b.r.v-a.r.v || a.i-b.i).map(x=>x.c);
+}
 function budgetRowEl(name, spent, limit, categoryId, cardLater){
   const div = document.createElement('div');
   div.className = 'budget-row';
@@ -2827,7 +2876,7 @@ async function saveSortOrder(kind, ids){
 }
 // Marca una lista como reordenable (si tiene 2 o más elementos) y añade la línea de ayuda
 function markSortableList(el, kind){
-  if(sortItems(el).length>=2){
+  if(sortItems(el).length>=2 && !((kind==='recurring' || kind==='installments') && activeCountryFilter())){   // con filtro de país no se reordena (la numeración chocaría con las filas ocultas)
     el.dataset.sortable = kind;
     el.insertAdjacentHTML('beforeend', '<div class="stat-sub drag-hint">Mantén pulsado un elemento y arrástralo para reordenarlo.</div>');
   } else delete el.dataset.sortable;
@@ -3102,7 +3151,9 @@ function renderLedgerGrouped(container, items, selectable, allItems){
 }
 
 /* ================= Rendering: Movimientos ================= */
-function renderMovimientos(){
+function renderMovimientos(){ return withScope('movimientos', renderMovimientosBody); }
+function renderMovimientosBody(){
+  renderScopeRows('movimientos');
   populateAccountSelects();
   populateTransferCategorySelects();
 
@@ -3487,7 +3538,8 @@ function setupSearch(){
 }
 
 /* ================= Rendering: Cuentas ================= */
-function renderCuentas(){
+function renderCuentas(){ return withScope('resumen', renderCuentasBody); }
+function renderCuentasBody(){
   const el = document.getElementById('accounts-list');
   el.innerHTML = '';
   if(state.accounts.length===0){
@@ -3672,7 +3724,11 @@ function getDefaultAccountId(){
 
 
 /* ================= Rendering: Presupuestos ================= */
-function renderPresupuestos(){
+function renderPresupuestos(){ return withScope('analisis', renderPresupuestosBody); }
+function renderPresupuestosBody(){
+  renderScopeRows('analisis');
+  renderNetWorth();   // Patrimonio, barras e Informe viven en Análisis: se pintan con su filtro
+  renderReport();
   const {start:mStart, end:mEnd} = currentMonthRange();
   const monthExpenses = txInRange(countryTx(state.transactions), mStart, mEnd).filter(t=>t.kind==='expense');
   const spendByCat = {};
@@ -3695,7 +3751,7 @@ function renderPresupuestos(){
   if(active.length===0){
     progEl.innerHTML = '<div class="empty-note">Fija límites en Ajustes › Presupuestos para ver tu progreso mensual aquí.</div>';
   } else {
-    active.forEach(c => progEl.appendChild(budgetRowEl(catIcon(c)+' '+c.name, spendByCat[c.id]||0, state.budgets[c.id]||0, c.id, cardLater[c.id]||0)));
+    sortByConsumption(active, spendByCat).forEach(c => progEl.appendChild(budgetRowEl(catIcon(c)+' '+c.name, spendByCat[c.id]||0, state.budgets[c.id]||0, c.id, cardLater[c.id]||0)));
   }
 
   const editEl = document.getElementById('presupuestos-edit');
@@ -3727,7 +3783,7 @@ function renderPresupuestos(){
       const activeTr = transferCats.filter(c => (state.budgets[c.id]>0) || transferByCat[c.id]);
       trProgEl.innerHTML = '';
       if(trWrap) trWrap.style.display = activeTr.length===0 ? 'none' : 'block';
-      activeTr.forEach(c => trProgEl.appendChild(budgetRowEl(catIcon(c)+' '+c.name, transferByCat[c.id]||0, state.budgets[c.id]||0)));
+      sortByConsumption(activeTr, transferByCat).forEach(c => trProgEl.appendChild(budgetRowEl(catIcon(c)+' '+c.name, transferByCat[c.id]||0, state.budgets[c.id]||0)));
       trEditEl.innerHTML = transferCats.map(c=>{
         const cfg = state.budgetConfig[c.id] || {mode:'fixed', value:0};
         const resolved = state.budgets[c.id] || 0;
@@ -4041,8 +4097,9 @@ function printReport(){
 setupReport();
 
 /* ================= Rendering: Más (metas, recurrentes, recordatorios, deudas, compras a plazos) ================= */
-function renderMas(){
-  renderReport();
+function renderMas(){ return withScope('mas', renderMasBody); }
+function renderMasBody(){
+  renderScopeRows('mas');
   renderGoals();
   renderRecurringList();
   renderReminders();
@@ -4125,10 +4182,11 @@ function renderRecurringList(){
 
   const recEl = document.getElementById('recurring-list');
   recEl.innerHTML = '';
-  if(state.recurring.length===0){
-    recEl.innerHTML = emptyState('🔁','Sin recurrentes','Alquiler, suscripciones, sueldo… se registran solos en su fecha.','Añadir recurrente','recurring');
+  const recShown = state.recurring.filter(r=> itemPassesCountry(r.isTransfer ? {itemType:'transfer', fromAccountId:r.fromAccountId, toAccountId:r.toAccountId} : {accountId:r.accountId}));
+  if(recShown.length===0){
+    recEl.innerHTML = state.recurring.length ? '<div class="empty-note">Sin recurrentes en este país.</div>' : emptyState('🔁','Sin recurrentes','Alquiler, suscripciones, sueldo… se registran solos en su fecha.','Añadir recurrente','recurring');
   } else {
-    state.recurring.forEach(r=>{
+    recShown.forEach(r=>{
       const freqLabel = r.frequency==='cycle' ? `Cada ${r.cycleDays} días${r.autoCharge?' · automático':''}` : ({weekly:'Semanal', monthly:'Mensual', yearly:'Anual'}[r.frequency] || r.frequency);
       const div = document.createElement('div');
       div.className = 'account-card' + (r.active===false ? ' hidden-acct' : '');
@@ -4303,10 +4361,11 @@ function renderInstallments(){
 
   const instEl = document.getElementById('installments-list');
   instEl.innerHTML = '';
-  if(state.installments.length===0){
-    instEl.innerHTML = emptyState('🧾','Sin compras a plazos','Registra compras en cuotas para verlas en tu flujo de caja.','Añadir compra a plazos','installment');
+  const instShown = state.installments.filter(it=> accPassesCountry(it.accountId));
+  if(instShown.length===0){
+    instEl.innerHTML = state.installments.length ? '<div class="empty-note">Sin compras a plazos en este país.</div>' : emptyState('🧾','Sin compras a plazos','Registra compras en cuotas para verlas en tu flujo de caja.','Añadir compra a plazos','installment');
   } else {
-    state.installments.forEach(it=>{
+    instShown.forEach(it=>{
       const acc = getAccount(it.accountId);
       const pct = it.totalInstallments>0 ? Math.min(100, it.paidInstallments/it.totalInstallments*100) : 0;
       const nextDate = it.paidInstallments < it.totalInstallments ? installmentUpcomingDate(it) : null;
@@ -5202,7 +5261,8 @@ function setupInstallments(){
 
 /* ================= Rendering: Ajustes ================= */
 let accCountryPrefilled = false;
-function renderAjustes(){
+function renderAjustes(){ return withScope('resumen', renderAjustesBody); }
+function renderAjustesBody(){
   const sel = document.getElementById('base-currency-select');
   sel.innerHTML = CURRENCIES.map(c=>`<option value="${c}">${c} — ${CURRENCY_META[c].name}</option>`).join('');
   sel.value = state.baseCurrency;
@@ -5257,6 +5317,7 @@ function switchToView(view, push){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+view).classList.add('active');
   currentView = view;
+  applyScope(scopeForView(view));
   if(view!=='cuentas') cuentasFromSettings = false;
   if(view==='presupuestos'){ renderNetWorth(); renderReport(); }   // los gráficos de Análisis se dibujan con el ancho real al entrar
   if(push!==false) history.pushState({view}, '');
@@ -5311,11 +5372,12 @@ function foldifyCards(container, prefix){
   cards.forEach(card=> openFoldCard(card, saved.has(foldTitleOf(card)), true));
   return cards;
 }
-function addFoldAllBar(container, getCards, before){
+function addFoldAllBar(container, getCards, before, scopeName){
   if(container.querySelector(':scope > .fold-all')) return;
   const bar = document.createElement('div'); bar.className = 'fold-all';
-  bar.innerHTML = '<button type="button" class="fold-all-btn" data-fold-all="open">Abrir todo</button><button type="button" class="fold-all-btn" data-fold-all="close">Cerrar todo</button>';
+  bar.innerHTML = (scopeName ? `<div class="fold-scope" id="scope-${scopeName}"></div>` : '') + '<span class="fold-all-btns"><button type="button" class="fold-all-btn" data-fold-all="open">Abrir todo</button><button type="button" class="fold-all-btn" data-fold-all="close">Cerrar todo</button></span>';
   container.insertBefore(bar, before);
+  if(scopeName==='analisis'){ const fr = document.createElement('div'); fr.className = 'scope-fin'; fr.id = 'scope-analisis-fin'; fr.style.display = 'none'; bar.after(fr); }
   bar.addEventListener('click', e=>{
     const b = e.target.closest('[data-fold-all]'); if(!b) return;
     const open = b.dataset.foldAll==='open';
@@ -5327,10 +5389,10 @@ function addFoldAllBar(container, getCards, before){
   });
 }
 function setupFoldCards(){
-  [['view-presupuestos',''],['view-mas',''],['view-ajustes','ajustes']].forEach(([viewId, prefix])=>{
+  [['view-presupuestos','','analisis'],['view-mas','','mas'],['view-ajustes','ajustes','']].forEach(([viewId, prefix, scopeName])=>{
     const view = document.getElementById(viewId); if(!view) return;
     const cards = foldifyCards(view, prefix);
-    if(cards.length) addFoldAllBar(view, ()=>[...view.querySelectorAll(':scope > .fold-card')], cards[0]);
+    if(cards.length) addFoldAllBar(view, ()=>[...view.querySelectorAll(':scope > .fold-card')], cards[0], scopeName);
   });
 }
 function setupNav(){

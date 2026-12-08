@@ -482,7 +482,8 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 .fold-card.folded{padding-top:14px; padding-bottom:14px;}
 .fold-card.folded > .section-title:first-child{margin-bottom:0;}
 .fold-card.folded > :not(.section-title:first-child){display:none !important;}
-.fold-all{display:flex; justify-content:flex-end; gap:14px; margin:-6px 0 10px;}
+.fold-all{display:flex; justify-content:space-between; align-items:center; gap:14px; margin:-6px 0 10px;}
+.fold-all-btns{display:flex; gap:14px; margin-left:auto;}
 .fold-all-btn{background:none; border:none; color:var(--text-soft); font-size:12.5px; text-decoration:underline dotted; padding:2px 0; cursor:pointer;}
 
 /* selectores del Resumen más compactos */
@@ -602,3 +603,9 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 .bg-chip-num{font-family:var(--font-mono); font-size:17px; font-weight:600; margin-top:3px; color:var(--text);}
 .bg-chips .stat-sub{font-size:11.5px; line-height:1.25;}
 .bg-chip{display:flex; flex-direction:column; justify-content:space-between;}
+
+/* v69: filtros propios por pantalla (banderas solas) */
+.scope-row{display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:0 0 12px;}
+.fold-scope{display:flex; flex-wrap:wrap; gap:8px;}
+.scope-fin{margin:0 0 10px;}
+.pm-flag{padding:5px 11px; font-size:15px; line-height:1.2;}
