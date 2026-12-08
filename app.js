@@ -158,7 +158,7 @@ let state = {
   lastAccountId:null,
   recDebtMode:'payment',
   goals:[], recurring:[], reminders:[], debts:[], installments:[], shortcuts:[],
-  lastBackupDate:null, backupReminderShown:false, qkEditTxId:null, qkEditTrId:null, accentColor:'#A5842E', darkMode:false, textScale:100, iconPickerTarget:null, qkAccountsExpanded:false, showRepeatLast:false, generalBudget:0, generalBudgetAuto:false, countryBudgets:{},
+  lastBackupDate:null, backupReminderShown:false, qkEditTxId:null, qkEditTrId:null, accentColor:'#A5842E', darkMode:false, textScale:100, iconPickerTarget:null, qkAccountsExpanded:false, showRepeatLast:false, generalBudget:0, generalBudgetAuto:false, generalBudgetFromIncome:false, countryBudgets:{},
   finStartDay:12, useFinMonth:false, defaultCountry:'España', countryFilter:'', scopes:{},
   resumenPeriod:{mode:'month', ref:todayISO()},
   movPeriod:{mode:'all', ref:todayISO()},
@@ -267,6 +267,8 @@ async function loadAll(){
   state.lastAccountId = lastAccSetting ? lastAccSetting.value : null;
   const generalBudgetAutoSetting = settings.find(s=>s.key==='generalBudgetAuto');
   state.generalBudgetAuto = !!(generalBudgetAutoSetting && generalBudgetAutoSetting.value);
+  const generalBudgetFromIncomeSetting = settings.find(s=>s.key==='generalBudgetFromIncome');
+  state.generalBudgetFromIncome = !!(generalBudgetFromIncomeSetting && generalBudgetFromIncomeSetting.value);
   const countryBudgetsSetting = settings.find(s=>s.key==='countryBudgets');
   state.countryBudgets = (countryBudgetsSetting && countryBudgetsSetting.value && typeof countryBudgetsSetting.value==='object') ? countryBudgetsSetting.value : {};
   const generalBudgetSetting = settings.find(s=>s.key==='generalBudget');
@@ -2261,7 +2263,42 @@ function transferTargetsTotal(){
   state.categories.forEach(c=>{ if(c.kind==='transfer') sum += state.budgets[c.id] || 0; });
   return sum;
 }
+/* Transferencias categorizadas (ahorro / inversión) del periodo, en moneda base, por categoría */
+function monthTransferByCat(mStart, mEnd){
+  const out = {};
+  txInRange(state.transfers, mStart, mEnd).forEach(t=>{
+    if(!t.categoryId) return;
+    const fromAcc = getAccount(t.fromAccountId);
+    out[t.categoryId] = (out[t.categoryId]||0) + toBase(t.fromAmount, fromAcc?fromAcc.currency:state.baseCurrency);
+  });
+  return out;
+}
+/* Ingresos reales del periodo (todas las cuentas): sin préstamos/deudas ni ajustes de saldo */
+function monthIncomeBase(mStart, mEnd){
+  let sum = 0;
+  txInRange(state.transactions, mStart, mEnd).forEach(t=>{
+    if(t.kind!=='income' || t.debtId) return;
+    const cat = getCategory(t.categoryId);
+    if(cat && cat.name==='Ajuste') return;
+    const acc = getAccount(t.accountId);
+    sum += toBase(t.amount, acc?acc.currency:state.baseCurrency);
+  });
+  return sum;
+}
+/* Límite "igual a mis ingresos": ingresos del mes − lo apartado para ahorro/inversión
+   (por categoría, lo mayor entre el objetivo y lo transferido de verdad). Sin ingresos aún: usa el ingreso mensual declarado. */
+function incomeBudgetBreakdown(){
+  const {start, end} = currentMonthRange();
+  const income = monthIncomeBase(start, end);
+  const byCat = monthTransferByCat(start, end);
+  let reserved = 0;
+  state.categories.forEach(c=>{ if(c.kind==='transfer') reserved += Math.max(state.budgets[c.id]||0, byCat[c.id]||0); });
+  const hasIncome = income > 0.004;
+  const base = hasIncome ? income : (state.monthlyIncome || 0);
+  return {income, hasIncome, base, reserved, limit: Math.max(0, base - reserved)};
+}
 function effectiveGeneralBudget(){
+  if(state.generalBudgetFromIncome){ const b = incomeBudgetBreakdown(); if(b.base > 0) return b.limit; }
   if(state.generalBudgetAuto && state.monthlyIncome > 0) return Math.max(0, state.monthlyIncome - transferTargetsTotal());
   return state.generalBudget || 0;
 }
@@ -2325,6 +2362,25 @@ function renderGeneralBudgetSettings(syncFromState = true){
   const cbBox = document.getElementById('country-budgets-editor');
   if(syncFromState && cbBox && !cbBox.contains(document.activeElement)) renderCountryBudgetsEditor();
   else updateCountryBudgetsSummary();
+  const fi = document.getElementById('general-budget-from-income');
+  if(fi){
+    if(syncFromState && document.activeElement !== fi) fi.checked = state.generalBudgetFromIncome;
+    if(fi.checked){
+      if(syncFromState) cb.checked = false;
+      const bd = incomeBudgetBreakdown();
+      input.disabled = bd.base > 0;
+      if(bd.base > 0){
+        input.value = Math.round(bd.limit*100)/100;
+        note.textContent = bd.hasIncome
+          ? `= ${fmtMoney(bd.income)} de ingresos de este mes − ${fmtMoney(bd.reserved)} apartados para ahorro e inversión = ${fmtMoney(bd.limit)}`
+          : `Aún no ha entrado ningún ingreso este mes: usa tu ingreso mensual (${fmtMoney(bd.base)}) − ${fmtMoney(bd.reserved)} apartados = ${fmtMoney(bd.limit)}`;
+      } else {
+        input.value = state.generalBudget || '';
+        note.textContent = 'Registra un ingreso o escribe tu ingreso mensual (abajo) para calcularlo; mientras tanto se usa el límite manual.';
+      }
+      return;
+    }
+  }
   const canAuto = state.monthlyIncome > 0;
   const auto = state.generalBudgetAuto;
   if(syncFromState && document.activeElement !== cb) cb.checked = auto;
@@ -3763,14 +3819,7 @@ function renderPresupuestosBody(){
 
   // Ahorro / Inversión: transferencias categorizadas, tracked por separado de los gastos
   const transferCats = sortedCategories('transfer');
-  const monthTransfers = txInRange(state.transfers, mStart, mEnd);
-  const transferByCat = {};
-  monthTransfers.forEach(t=>{
-    if(!t.categoryId) return;
-    const fromAcc = getAccount(t.fromAccountId);
-    const amt = toBase(t.fromAmount, fromAcc?fromAcc.currency:state.baseCurrency);
-    transferByCat[t.categoryId] = (transferByCat[t.categoryId]||0) + amt;
-  });
+  const transferByCat = monthTransferByCat(mStart, mEnd);
   const trProgEl = document.getElementById('transfer-budget-progress');
   const trEditEl = document.getElementById('transfer-budget-edit');
   if(trProgEl && trEditEl){
@@ -6143,11 +6192,13 @@ function setupAccounts(){
 function setupBudgets(){
   // Un solo guardado para toda la ventana: así ningún botón borra lo que escribiste (sin guardar) en otra sección
   async function saveAllBudgetInputs(){
-    const autoOn = document.getElementById('general-budget-auto').checked;
-    const gen = autoOn ? (state.generalBudget || 0) : (parseFloat(document.getElementById('general-budget-input').value) || 0);   // con el automático activo, el límite manual se conserva
+    const fromIncOn = !!(document.getElementById('general-budget-from-income') || {}).checked;
+    const autoOn = document.getElementById('general-budget-auto').checked && !fromIncOn;
+    const gen = (autoOn || fromIncOn) ? (state.generalBudget || 0) : (parseFloat(document.getElementById('general-budget-input').value) || 0);   // con el automático activo, el límite manual se conserva
     const inc = parseFloat(document.getElementById('monthly-income-input').value) || 0;
     await idb.put('settings', {key:'generalBudget', value:gen});
     await idb.put('settings', {key:'generalBudgetAuto', value:autoOn});
+    await idb.put('settings', {key:'generalBudgetFromIncome', value:fromIncOn});
     await idb.put('settings', {key:'monthlyIncome', value:inc});
     if(document.querySelector('[data-cb-value]')) await idb.put('settings', {key:'countryBudgets', value:readCountryBudgetsFromDom()});
     const valueInputs = document.querySelectorAll('[data-budget-value]');
@@ -6165,8 +6216,14 @@ function setupBudgets(){
     }
     await loadAll(); renderAll();
   }
+  const fromIncEl = document.getElementById('general-budget-from-income');
+  if(fromIncEl) fromIncEl.addEventListener('change', ()=>{
+    if(fromIncEl.checked) document.getElementById('general-budget-auto').checked = false;
+    renderGeneralBudgetSettings(false);
+  });
   document.getElementById('general-budget-auto').addEventListener('change', ()=>{
     const on = document.getElementById('general-budget-auto').checked;
+    if(on && fromIncEl) fromIncEl.checked = false;
     document.getElementById('general-budget-input').disabled = on && state.monthlyIncome > 0;
     renderGeneralBudgetSettings(false);
   });
