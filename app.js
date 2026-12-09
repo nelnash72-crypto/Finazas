@@ -2264,10 +2264,11 @@ function transferTargetsTotal(){
   return sum;
 }
 /* Transferencias categorizadas (ahorro / inversión) del periodo, en moneda base, por categoría */
-function monthTransferByCat(mStart, mEnd){
+function monthTransferByCat(mStart, mEnd, onlyView){
   const out = {};
   txInRange(state.transfers, mStart, mEnd).forEach(t=>{
     if(!t.categoryId) return;
+    if(onlyView && !accPassesCountry(t.fromAccountId)) return;   // con filtro de país: solo transferencias salidas de cuentas de ese país
     const fromAcc = getAccount(t.fromAccountId);
     out[t.categoryId] = (out[t.categoryId]||0) + toBase(t.fromAmount, fromAcc?fromAcc.currency:state.baseCurrency);
   });
@@ -2285,17 +2286,17 @@ function monthIncomeBase(mStart, mEnd){
   });
   return sum;
 }
-/* Límite "igual a mis ingresos": ingresos del mes − lo apartado para ahorro/inversión
-   (por categoría, lo mayor entre el objetivo y lo transferido de verdad). Sin ingresos aún: usa el ingreso mensual declarado. */
+/* Límite "igual a mis ingresos": el tope es el ingreso del mes (sin ingresos aún: tu ingreso mensual declarado).
+   De ese tope se descuentan los gastos y lo que de verdad transferiste a ahorro/inversión; los objetivos no cuentan. */
 function incomeBudgetBreakdown(){
   const {start, end} = currentMonthRange();
   const income = monthIncomeBase(start, end);
   const byCat = monthTransferByCat(start, end);
-  let reserved = 0;
-  state.categories.forEach(c=>{ if(c.kind==='transfer') reserved += Math.max(state.budgets[c.id]||0, byCat[c.id]||0); });
+  let reserved = 0; const parts = [];
+  state.categories.forEach(c=>{ if(c.kind==='transfer' && (byCat[c.id]||0) > 0.004){ reserved += byCat[c.id]; parts.push({name:c.name, amount:byCat[c.id]}); } });
   const hasIncome = income > 0.004;
   const base = hasIncome ? income : (state.monthlyIncome || 0);
-  return {income, hasIncome, base, reserved, limit: Math.max(0, base - reserved)};
+  return {income, hasIncome, base, reserved, parts, limit: base};
 }
 function effectiveGeneralBudget(){
   if(state.generalBudgetFromIncome){ const b = incomeBudgetBreakdown(); if(b.base > 0) return b.limit; }
@@ -2371,9 +2372,8 @@ function renderGeneralBudgetSettings(syncFromState = true){
       input.disabled = bd.base > 0;
       if(bd.base > 0){
         input.value = Math.round(bd.limit*100)/100;
-        note.textContent = bd.hasIncome
-          ? `= ${fmtMoney(bd.income)} de ingresos de este mes − ${fmtMoney(bd.reserved)} apartados para ahorro e inversión = ${fmtMoney(bd.limit)}`
-          : `Aún no ha entrado ningún ingreso este mes: usa tu ingreso mensual (${fmtMoney(bd.base)}) − ${fmtMoney(bd.reserved)} apartados = ${fmtMoney(bd.limit)}`;
+        const detail = bd.parts.length ? `Transferido a ahorro e inversión: ${fmtMoney(bd.reserved)} (${bd.parts.map(p=>p.name+' '+fmtMoney(p.amount)).join(' · ')}).` : 'Aún no has transferido nada a ahorro ni inversión.';
+        note.textContent = (bd.hasIncome ? `= ${fmtMoney(bd.income)} de ingresos de este mes.` : `Aún no ha entrado ningún ingreso este mes: usa tu ingreso mensual (${fmtMoney(bd.base)}).`) + ` De ahí se descuentan tus gastos y las transferencias. ${detail}`;
       } else {
         input.value = state.generalBudget || '';
         note.textContent = 'Registra un ingreso o escribe tu ingreso mensual (abajo) para calcularlo; mientras tanto se usa el límite manual.';
@@ -2417,8 +2417,15 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
   const pending = pendingFixed || 0;
   const billedFixed = fixedTotal;
   fixedTotal += pending;
-  const total = fixedTotal + variableTotal;
   const view = generalLimitForView();
+  // Con "igual a mis ingresos": lo transferido a ahorro/inversión también se descuenta del tope
+  let xfer = 0, xferParts = [];
+  if(state.generalBudgetFromIncome){
+    const {start:xs, end:xe} = currentMonthRange();
+    const byCat = monthTransferByCat(xs, xe, true);
+    state.categories.forEach(c=>{ if(c.kind==='transfer' && (byCat[c.id]||0) > 0.004){ xfer += byCat[c.id]; xferParts.push({name:c.name, amount:byCat[c.id]}); } });
+  }
+  const total = fixedTotal + variableTotal + xfer;
   const limit = view.limit;
   const remaining = limit - total;
 
@@ -2442,7 +2449,7 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
   const today = new Date();
   const totalDaysInMonth = new Date(today.getFullYear(), today.getMonth()+1, 0).getDate();
   const daysRemaining = totalDaysInMonth - today.getDate() + 1;
-  const freeForVariables = limit - fixedTotal;
+  const freeForVariables = limit - fixedTotal - xfer;
     const dailyRemaining = (freeForVariables - variableTotal) / daysRemaining;
 
   const todayStr = todayISO();
@@ -2470,6 +2477,7 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
         <div class="bg-chip" data-detail="pendfixed" style="${chipStyle}" title="Ver lo que falta por facturar"><div class="stat-sub">⏳ Por facturar</div><div class="bg-chip-num">${fmtMoney(pending)}</div></div>
         <div class="bg-chip" data-detail="variable" style="${chipStyle}" title="Ver gastos variables"><div class="stat-sub">✏️ Variables</div><div class="bg-chip-num">${fmtMoney(variableTotal)}</div></div>
       </div>
+      ${state.generalBudgetFromIncome ? `<div class="bg-chip bg-chip-wide" data-detail="xfer" style="${chipStyle} margin-top:8px;" title="Ver lo transferido a ahorro e inversión"><div class="stat-sub">💰 Ahorro e inversión</div><div class="bg-chip-num">${fmtMoney(xfer)}</div></div>` : ''}
       <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--rule);">
         <div class="stat-label">Presupuesto diario libre</div>
         <div class="balance-num" style="font-size:26px; margin:6px 0 2px; color:${dailyRemaining<0?'var(--over)':'var(--text)'};">${fmtMoney(dailyRemaining)}<span style="font-size:14px; color:var(--text-soft); font-weight:500;"> /día</span></div>
@@ -2542,6 +2550,16 @@ function detail_monthExpenses(req, d){
   d.title = 'Gastos del mes';
   if(req.type==='fixed'){
     list = items.filter(isFixed); d.title = '🔁 Fijos facturados del mes';
+  } else if(req.type==='xfer'){
+    const byCat = monthTransferByCat(mStart, mEnd, true);
+    const rows = state.categories.filter(c=>c.kind==='transfer' && (byCat[c.id]||0) > 0.004);
+    let tot = 0; rows.forEach(c=>{ tot += byCat[c.id]; });
+    d.title = '💰 Ahorro e inversión del mes';
+    d.summary = `Transferido: <strong style="color:var(--text);">${fmtMoney(tot)}</strong>`;
+    d.html = rows.length
+      ? rows.map(c=>`<div class="budget-row"><div class="budget-top"><div class="budget-cat">${escapeHtml(catIcon(c)+' '+c.name)}</div><div class="ledger-amount">${fmtMoney(byCat[c.id])}</div></div></div>`).join('')
+      : '<div class="empty-note">Aún no has transferido nada a ahorro ni inversión este mes.</div>';
+    return;
   } else if(req.type==='pendfixed'){
     const pend = monthPendingFixedItems(mStart, mEnd);
     d.title = '⏳ Por facturar este mes';
@@ -2731,6 +2749,7 @@ const DETAIL_BUILDERS = {
   all: detail_monthExpenses,
   fixed: detail_monthExpenses,
   pendfixed: detail_monthExpenses,
+  xfer: detail_monthExpenses,
   variable: detail_monthExpenses,
   cat: detail_monthExpenses,
   pcat: detail_periodTx,

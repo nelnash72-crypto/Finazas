@@ -609,3 +609,6 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 .fold-scope{display:flex; flex-wrap:wrap; gap:8px;}
 .scope-fin{margin:0 0 10px;}
 .pm-flag{padding:5px 11px; font-size:15px; line-height:1.2;}
+
+.bg-chip-wide{flex-direction:row !important; align-items:center; justify-content:space-between; width:100%; box-sizing:border-box;}
+.bg-chip-wide .bg-chip-num{margin-top:0;}
