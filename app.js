@@ -2274,6 +2274,30 @@ function monthTransferByCat(mStart, mEnd, onlyView){
   });
   return out;
 }
+/* Cuenta de dinero apartado (ahorro / inversión): la marcas tú; las de tipo Ahorros vienen marcadas por defecto */
+function isReserveAccount(a){ return !!a && ((a.reserve===undefined || a.reserve===null) ? a.type==='ahorros' : !!a.reserve); }
+/* Movimiento de dinero apartado del periodo: de cuenta normal a apartada = apartado (+);
+   de apartada a normal = retiro (−); entre dos del mismo tipo no cuenta. Con onlyView, solo las cuentas del país activo. */
+function monthSavedFlow(mStart, mEnd, onlyView){
+  const byKey = {}; let saved = 0, withdrawn = 0;
+  const add = (cat, v)=>{ const k = cat ? cat.id : 0; (byKey[k] = byKey[k] || {cat, name: cat ? cat.name : 'Sin categoría', amount:0}).amount += v; };
+  txInRange(state.transfers, mStart, mEnd).forEach(t=>{
+    const fa = getAccount(t.fromAccountId), ta = getAccount(t.toAccountId);
+    if(!fa || !ta) return;
+    const fr = isReserveAccount(fa), tr = isReserveAccount(ta);
+    if(fr === tr) return;
+    const cat = t.categoryId ? getCategory(t.categoryId) : null;
+    if(tr){
+      if(onlyView && !accPassesCountry(t.fromAccountId)) return;
+      const v = toBase(t.fromAmount, fa.currency); saved += v; add(cat, v);
+    } else {
+      if(onlyView && !accPassesCountry(t.toAccountId)) return;
+      const v = toBase(t.toAmount, ta.currency); withdrawn += v; add(cat, -v);
+    }
+  });
+  const parts = Object.values(byKey).filter(x=>Math.abs(x.amount) > 0.004);
+  return {saved, withdrawn, net: saved - withdrawn, parts};
+}
 /* Ingresos reales del periodo (todas las cuentas): sin préstamos/deudas ni ajustes de saldo */
 function monthIncomeBase(mStart, mEnd){
   let sum = 0;
@@ -2287,16 +2311,14 @@ function monthIncomeBase(mStart, mEnd){
   return sum;
 }
 /* Límite "igual a mis ingresos": el tope es el ingreso del mes (sin ingresos aún: tu ingreso mensual declarado).
-   De ese tope se descuentan los gastos y lo que de verdad transferiste a ahorro/inversión; los objetivos no cuentan. */
+   De ese tope se descuentan los gastos y lo apartado neto (apartado − retirado) en cuentas de ahorro/inversión; los objetivos no cuentan. */
 function incomeBudgetBreakdown(){
   const {start, end} = currentMonthRange();
   const income = monthIncomeBase(start, end);
-  const byCat = monthTransferByCat(start, end);
-  let reserved = 0; const parts = [];
-  state.categories.forEach(c=>{ if(c.kind==='transfer' && (byCat[c.id]||0) > 0.004){ reserved += byCat[c.id]; parts.push({name:c.name, amount:byCat[c.id]}); } });
+  const flow = monthSavedFlow(start, end, false);
   const hasIncome = income > 0.004;
   const base = hasIncome ? income : (state.monthlyIncome || 0);
-  return {income, hasIncome, base, reserved, parts, limit: base};
+  return {income, hasIncome, base, reserved: flow.net, saved: flow.saved, withdrawn: flow.withdrawn, parts: flow.parts, limit: base};
 }
 function effectiveGeneralBudget(){
   if(state.generalBudgetFromIncome){ const b = incomeBudgetBreakdown(); if(b.base > 0) return b.limit; }
@@ -2372,8 +2394,8 @@ function renderGeneralBudgetSettings(syncFromState = true){
       input.disabled = bd.base > 0;
       if(bd.base > 0){
         input.value = Math.round(bd.limit*100)/100;
-        const detail = bd.parts.length ? `Transferido a ahorro e inversión: ${fmtMoney(bd.reserved)} (${bd.parts.map(p=>p.name+' '+fmtMoney(p.amount)).join(' · ')}).` : 'Aún no has transferido nada a ahorro ni inversión.';
-        note.textContent = (bd.hasIncome ? `= ${fmtMoney(bd.income)} de ingresos de este mes.` : `Aún no ha entrado ningún ingreso este mes: usa tu ingreso mensual (${fmtMoney(bd.base)}).`) + ` De ahí se descuentan tus gastos y las transferencias. ${detail}`;
+        const detail = (bd.saved > 0.004 || bd.withdrawn > 0.004) ? `Ahorro e inversión del mes: apartado ${fmtMoney(bd.saved)}${bd.withdrawn > 0.004 ? ' − retirado '+fmtMoney(bd.withdrawn) : ''} = ${fmtMoney(bd.reserved)}.` : 'Aún no has apartado nada este mes.';
+        note.textContent = (bd.hasIncome ? `= ${fmtMoney(bd.income)} de ingresos de este mes.` : `Aún no ha entrado ningún ingreso este mes: usa tu ingreso mensual (${fmtMoney(bd.base)}).`) + ` De ahí se descuentan tus gastos y lo apartado. ${detail}`;
       } else {
         input.value = state.generalBudget || '';
         note.textContent = 'Registra un ingreso o escribe tu ingreso mensual (abajo) para calcularlo; mientras tanto se usa el límite manual.';
@@ -2422,8 +2444,8 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
   let xfer = 0, xferParts = [];
   if(state.generalBudgetFromIncome){
     const {start:xs, end:xe} = currentMonthRange();
-    const byCat = monthTransferByCat(xs, xe, true);
-    state.categories.forEach(c=>{ if(c.kind==='transfer' && (byCat[c.id]||0) > 0.004){ xfer += byCat[c.id]; xferParts.push({name:c.name, amount:byCat[c.id]}); } });
+    const flow = monthSavedFlow(xs, xe, true);
+    xfer = flow.net; xferParts = flow.parts;
   }
   const total = fixedTotal + variableTotal + xfer;
   const limit = view.limit;
@@ -2442,7 +2464,7 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
     `;
     return;
   }
-  const pct = limit>0 ? Math.min(100, total/limit*100) : 0;
+  const pct = limit>0 ? Math.max(0, Math.min(100, total/limit*100)) : 0;
   const over = total>limit;
   const warn = !over && pct>80;
 
@@ -2477,7 +2499,7 @@ function renderGeneralBudget(monthExpenses, elId, pendingFixed){
         <div class="bg-chip" data-detail="pendfixed" style="${chipStyle}" title="Ver lo que falta por facturar"><div class="stat-sub">⏳ Por facturar</div><div class="bg-chip-num">${fmtMoney(pending)}</div></div>
         <div class="bg-chip" data-detail="variable" style="${chipStyle}" title="Ver gastos variables"><div class="stat-sub">✏️ Variables</div><div class="bg-chip-num">${fmtMoney(variableTotal)}</div></div>
       </div>
-      ${state.generalBudgetFromIncome ? `<div class="bg-chip bg-chip-wide" data-detail="xfer" style="${chipStyle} margin-top:8px;" title="Ver lo transferido a ahorro e inversión"><div class="stat-sub">💰 Ahorro e inversión</div><div class="bg-chip-num">${fmtMoney(xfer)}</div></div>` : ''}
+      ${state.generalBudgetFromIncome ? `<div class="bg-chip bg-chip-wide" data-detail="xfer" style="${chipStyle} margin-top:8px;" title="Ver lo apartado y retirado"><div class="stat-sub">💰 Ahorro e inversión</div><div class="bg-chip-num">${fmtMoney(xfer)}</div></div>` : ''}
       <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--rule);">
         <div class="stat-label">Presupuesto diario libre</div>
         <div class="balance-num" style="font-size:26px; margin:6px 0 2px; color:${dailyRemaining<0?'var(--over)':'var(--text)'};">${fmtMoney(dailyRemaining)}<span style="font-size:14px; color:var(--text-soft); font-weight:500;"> /día</span></div>
@@ -2551,14 +2573,12 @@ function detail_monthExpenses(req, d){
   if(req.type==='fixed'){
     list = items.filter(isFixed); d.title = '🔁 Fijos facturados del mes';
   } else if(req.type==='xfer'){
-    const byCat = monthTransferByCat(mStart, mEnd, true);
-    const rows = state.categories.filter(c=>c.kind==='transfer' && (byCat[c.id]||0) > 0.004);
-    let tot = 0; rows.forEach(c=>{ tot += byCat[c.id]; });
+    const flow = monthSavedFlow(mStart, mEnd, true);
     d.title = '💰 Ahorro e inversión del mes';
-    d.summary = `Transferido: <strong style="color:var(--text);">${fmtMoney(tot)}</strong>`;
-    d.html = rows.length
-      ? rows.map(c=>`<div class="budget-row"><div class="budget-top"><div class="budget-cat">${escapeHtml(catIcon(c)+' '+c.name)}</div><div class="ledger-amount">${fmtMoney(byCat[c.id])}</div></div></div>`).join('')
-      : '<div class="empty-note">Aún no has transferido nada a ahorro ni inversión este mes.</div>';
+    d.summary = `Apartado: ${fmtMoney(flow.saved)} · Retirado: ${fmtMoney(flow.withdrawn)} · Neto: <strong style="color:var(--text);">${fmtMoney(flow.net)}</strong>`;
+    d.html = flow.parts.length
+      ? flow.parts.map(x=>`<div class="budget-row"><div class="budget-top"><div class="budget-cat">${escapeHtml((x.cat ? catIcon(x.cat) : '🏷️')+' '+x.name)}</div><div class="ledger-amount">${fmtMoney(x.amount)}</div></div></div>`).join('')
+      : '<div class="empty-note">Aún no has apartado ni retirado nada este mes.</div>';
     return;
   } else if(req.type==='pendfixed'){
     const pend = monthPendingFixedItems(mStart, mEnd);
@@ -3670,6 +3690,7 @@ function renderCuentasBody(){
             <div class="field"><label>Corregir saldo</label><input type="number" step="0.01" data-acct-edit-input="${a.id}" value="${accountBalance(a.id).toFixed(2)}"></div>
             <div class="field"><label>País</label><input type="text" data-acct-edit-country="${a.id}" value="${escapeHtml(a.country||'')}" placeholder="Ej. España"></div>
             <div class="field qk-wide"><label>Usar en <span class="muted">dónde aparece al añadir</span></label><div class="acc-uses">${ACCOUNT_USES.map(u=>`<label class="acc-use"><input type="checkbox" data-acct-uses="${a.id}" data-use="${u.key}" ${accountAllows(a,u.key)?'checked':''}><span>${u.label}</span></label>`).join('')}</div></div>
+            <div class="field qk-wide"><label class="acc-use"><input type="checkbox" data-acct-reserve="${a.id}" ${isReserveAccount(a)?'checked':''}><span>Dinero apartado (ahorro / inversión)</span></label><div class="stat-sub">Lo que mandes aquí baja tu presupuesto del mes; lo que saques lo sube.</div></div>
             <div class="field qk-wide"><label>Icono <span class="muted">toca para elegir; otra vez, el del tipo</span></label><div class="acc-icon-grid">${accountIconPickerHtml(a.icon && ACCOUNT_ICONS[a.icon] ? a.icon : '', 'data-acct-icon-pick')}</div></div>
             ${isCard ? `
               <div class="field"><label>Día de corte <span class="muted">opcional</span></label><input type="number" min="1" max="31" data-acct-edit-cutoff="${a.id}" value="${a.cutoffDay||''}" placeholder="Ej. 15"></div>
@@ -6178,6 +6199,9 @@ function setupAccounts(){
           await idb.put('accounts', acc); usesChanged = true;
         }
       }
+      const resBox = document.querySelector(`#acct-edit-${id} [data-acct-reserve]`);
+      let reserveChanged = false;
+      if(resBox && resBox.checked !== isReserveAccount(acc)){ acc.reserve = resBox.checked; await idb.put('accounts', acc); reserveChanged = true; }
       const paydayInput = document.querySelector(`[data-acct-edit-payday="${id}"]`);
       let cardChanged = false;
       if(paydayInput){
@@ -6197,7 +6221,7 @@ function setupAccounts(){
           cardChanged = true;
         }
       }
-      if(!balanceChanged && !cardChanged && !countryChanged && !iconChanged && !usesChanged){ document.getElementById('acct-edit-'+id).style.display='none'; toast('Sin cambios'); return; }
+      if(!balanceChanged && !cardChanged && !countryChanged && !iconChanged && !usesChanged && !reserveChanged){ document.getElementById('acct-edit-'+id).style.display='none'; toast('Sin cambios'); return; }
       await loadAll();
       if(cardChanged) await generateDueCardPayments();
       await loadAll(); renderAll();
