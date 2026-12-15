@@ -1666,13 +1666,17 @@ function projectCardPaymentOccurrences(a, fromDate, toDate, cardCharges){
   const today = todayISO();
   const cutoffDay = cutoffDayFor(a);
   let {cutoff, paymentDate} = cardNextCycle(a, today);
-  let prevCutoff = null;
+  let prevCutoff = null, prevBal = 0;
   const charges = (cardCharges || []).slice().sort((x,y)=> x.date.localeCompare(y.date));
   for(let k=0; k<14 && paymentDate <= toDate; k++){
     const lo = prevCutoff ? addDaysISO(prevCutoff, 1) : today;
     const inCycle = charges.filter(c=> c.date >= (lo > today ? lo : today) && c.date <= cutoff);
     let amount = inCycle.reduce((sum,c)=> sum + c.amount, 0);   // en la moneda de la tarjeta
-    if(k===0) amount += Math.max(0, -cardBalanceAtCutoff(a, cutoff));   // lo ya cargado y sin pagar
+    // Lo ya cargado y sin pagar: en el primer corte, todo el saldo; en los siguientes, lo cargado dentro de ese ciclo
+    // (p. ej. el ciclo en curso cuando ya pasó el corte), respetando los movimientos pasados a mano de ciclo.
+    const balAtCut = cardBalanceAtCutoff(a, cutoff);
+    amount += k===0 ? Math.max(0, -balAtCut) : Math.max(0, prevBal - balAtCut);
+    prevBal = balAtCut;
     if(amount > 0.004 && paymentDate >= fromDate){
       const label = '💳 ' + a.name + (a.autopayAccountId ? ' (pago automático)' : ' (pendiente de pagar)');
       const names = inCycle.map(c=> c.label);
@@ -3131,13 +3135,14 @@ function renderCardCycleList(container, items, acct){
   container.innerHTML = '';
   const today = todayISO();
   const cutOf = it => it.itemType==='tx' ? cardTxCutoff(acct, it) : cardNaturalCutoff(acct, it.date);
-  const groups = [];
+  // Un solo grupo por corte, aunque los movimientos no sean consecutivos por fecha (p. ej. uno pasado a mano al ciclo anterior)
+  const byCutoff = new Map();
   items.forEach(it=>{
     const c = cutOf(it);
-    let g = groups[groups.length-1];
-    if(!g || g.cutoff!==c){ g = {cutoff:c, items:[]}; groups.push(g); }
-    g.items.push(it);
+    if(!byCutoff.has(c)) byCutoff.set(c, {cutoff:c, items:[]});
+    byCutoff.get(c).items.push(it);
   });
+  const groups = [...byCutoff.values()];
   groups.sort((x,y)=> y.cutoff.localeCompare(x.cutoff));
   groups.forEach(g=>{
     const pay = paymentDateForCutoff(g.cutoff, acct.paymentDay);
