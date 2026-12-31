@@ -612,3 +612,47 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 
 .bg-chip-wide{flex-direction:row !important; align-items:center; justify-content:space-between; width:100%; box-sizing:border-box;}
 .bg-chip-wide .bg-chip-num{margin-top:0;}
+
+/* v77: movimientos programados (fecha futura) */
+.ledger-row.scheduled{opacity:.72;}
+.sched-tag{display:inline-block; font-size:11px; font-weight:600; color:var(--teal); background:var(--gold-soft); border-radius:8px; padding:1px 7px; margin-right:4px;}
+
+/* v78: gastos planificados */
+.planned-row{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 4px;}
+.planned-row .planned-main{min-width:0;}
+.planned-line{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; border-bottom:1px solid var(--rule);}
+.planned-line .planned-row{flex:1; min-width:0;}
+.planned-actions{display:flex; align-items:center; gap:6px; flex-wrap:wrap;}
+.planned-due-card{border-color:var(--gold); background:var(--gold-soft);}
+.planned-due-item{padding:6px 0 10px; border-top:1px solid var(--rule);}
+.planned-due-item:first-of-type{border-top:none;}
+.planned-due-item .planned-actions{padding:0 4px;}
+.planned-due-item input[type=date]{font-size:13px; padding:5px 6px; border:1px solid var(--rule); border-radius:8px; background:var(--paper-raised); color:inherit;}
+
+/* v79: línea de presupuesto bajo "Gastado" */
+.spent-budget{margin:4px 0 6px;}
+.spent-budget .stat-sub{margin-bottom:4px; font-size:11.5px;}
+.spent-budget .budget-track{height:5px;}
+.spent-budget .over-txt{color:var(--over); font-weight:600;}
+
+/* v82: transferencias con iconos de cuenta */
+.ledger-desc{min-width:0;}
+.tr-flow{display:flex; align-items:center; gap:3px 6px; min-width:0; flex-wrap:wrap;}
+.tr-from{display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%;}
+.tr-acc{display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%;}
+.tr-acc .acc-emoji{flex:none;}
+.tr-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.tr-arrow{flex:none; color:var(--text-faint); font-size:12px;}
+.tr-note{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;}
+.tr-recv{font-size:11px; font-weight:500; color:var(--text-soft); margin-top:2px;}
+
+/* v83: iconos de línea (SVG) */
+.ico-svg{fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none;}
+.ico-svg .t{fill:currentColor; fill-opacity:.16; stroke:none;}
+.cat-ico{display:inline-flex; align-items:center; justify-content:center; border-radius:8px; vertical-align:middle; flex:none;}
+.cat-grid-circle .cat-ico{background:transparent !important; width:auto !important; height:auto !important;}
+.icon-pick-btn .cat-ico{background:transparent !important;}
+.icon-grid-btn{display:inline-flex; align-items:center; justify-content:center;}
+.icon-grid-btn .ico-svg{color:var(--text-soft);}
+.icon-grid-btn.selected .ico-svg, .icon-grid-btn:hover .ico-svg{color:var(--ochre);}
+.acc-emoji .ico-svg{display:block;}

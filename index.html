@@ -45,6 +45,8 @@
 
       <div id="shortcuts-row" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:20px;"></div>
 
+      <div id="planned-due"></div>
+
       <div id="resumen-blocks"></div>
     </section>
 
@@ -203,6 +205,12 @@
       </div>
 
       <div class="card">
+        <div class="section-title">Gastos planificados <button type="button" class="card-add-btn" id="open-planned-modal" title="Añadir gasto planificado">+</button></div>
+        <div class="stat-sub" style="margin:-4px 0 10px;">Gastos puntuales que ya sabes que vendrán (dentista, seguro anual…). Entran en el flujo de caja y, el día que llegan, la app te avisa para que los confirmes.</div>
+        <div id="planned-list"></div>
+      </div>
+
+      <div class="card">
         <div class="section-title">Recordatorios <button type="button" class="card-add-btn" id="open-reminder-modal" title="Añadir recordatorio">+</button></div>
         <div id="reminders-list"></div>
       </div>
@@ -310,7 +318,8 @@
           <button class="btn-secondary" id="export-csv-btn">Exportar CSV</button>
         </div>
         <div class="settings-row">
-          <div><div class="settings-label">Exportar a PDF</div><div class="settings-desc">Abre un reporte imprimible que puedes guardar como PDF</div></div>
+          <div><div class="settings-label">Exportar a PDF</div><div class="settings-desc">Abre un reporte imprimible que puedes guardar como PDF</div>
+            <div class="date-chip-row" id="pdf-chips" style="margin:8px 0 0;"></div></div>
           <button class="btn-secondary" id="export-pdf-btn">Ver reporte</button>
         </div>
         <div class="settings-row">
@@ -456,6 +465,10 @@
       <button class="icon-btn" id="cats-close" title="Cerrar">✕</button>
     </div>
     <div class="cats-scroll">
+      <div class="cats-group" style="margin-bottom:6px;">
+        <div class="stat-sub" style="margin-bottom:8px;">Los iconos nuevos son de línea y siguen el color de cada categoría. Tus categorías con emoji no cambian hasta que lo pidas.</div>
+        <button type="button" class="btn-secondary btn-sm" id="cats-use-new-icons">Usar iconos nuevos en mis categorías</button>
+      </div>
       <div class="cats-group">
         <div class="section-title">Categorías de gasto</div>
         <div id="cats-expense"></div>
@@ -660,6 +673,23 @@
         </div>
       </div>
       <button type="submit" class="btn-primary" style="margin-top:14px;">+ Crear recurrente</button>
+    </form>
+  </div>
+</div>
+
+<div class="modal-overlay" id="planned-modal-overlay" style="display:none;">
+  <div class="modal-panel">
+    <div class="modal-header">
+      <div class="section-title" style="margin-bottom:0;">Nuevo gasto planificado</div>
+      <button class="icon-btn" id="planned-modal-close" title="Cerrar">✕</button>
+    </div>
+    <form id="planned-form" class="form-grid" style="margin-top:14px;">
+      <div class="field" style="grid-column:1/-1;"><label>Nombre</label><input type="text" id="planned-name" placeholder="Ej. Dentista" required></div>
+      <div class="field"><label>Importe</label><input type="number" id="planned-amount" step="0.01" min="0" inputmode="decimal" required></div>
+      <div class="field"><label>Fecha</label><input type="date" id="planned-date" required></div>
+      <div class="field"><label>Cuenta</label><select id="planned-account"></select></div>
+      <div class="field"><label>Categoría</label><select id="planned-category"></select></div>
+      <button type="submit" class="btn-primary" style="grid-column:1/-1;">+ Añadir</button>
     </form>
   </div>
 </div>
