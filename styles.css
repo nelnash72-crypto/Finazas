@@ -614,7 +614,8 @@ input,select{font-family:inherit; min-width:0; max-width:100%;}
 .bg-chip-wide .bg-chip-num{margin-top:0;}
 
 /* v77: movimientos programados (fecha futura) */
-.ledger-row.scheduled{opacity:.72;}
+/* la fila mantiene su fondo opaco (tapa los botones de deslizar); se atenúa solo el contenido */
+.ledger-row.scheduled > *{opacity:.72;}
 .sched-tag{display:inline-block; font-size:11px; font-weight:600; color:var(--teal); background:var(--gold-soft); border-radius:8px; padding:1px 7px; margin-right:4px;}
 
 /* v78: gastos planificados */
